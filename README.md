@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.2.1
+Version: 0.2.3
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.2.1 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.2.3 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -36,9 +36,9 @@ The build produces `dist/network-switch-card.js`, which can be installed using t
 
 ## Managed switches
 
-The card draws at least eight ports; additional configured ports appear on additional rows. Ports occupy slots in the order they are listed in the editor or YAML. Port names are optional and blank by default; configured names appear above their sockets and enabled metrics below them. The switch grows vertically to fit its contents and scrolls horizontally on narrow screens. The editor's **Add port** button creates a port with a unique ID; remove any connections referencing a port before deleting it.
+The card draws at least eight ports; additional configured ports appear on additional rows. Ports occupy slots in the order they are listed in the editor or YAML. Port names are optional and blank by default; configured names appear above their sockets and enabled metrics below them. The switch grows vertically to fit its contents and scrolls horizontally on narrow screens. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
 
-In the visual editor, expand a port to edit its entities. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
+In the visual editor, expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
 Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
 

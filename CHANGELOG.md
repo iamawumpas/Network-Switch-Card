@@ -1,3 +1,8 @@
+## 0.2.3
+
+- Add up to 48 ports at once in the visual editor.
+- Search and select existing Home Assistant entities by name or entity ID in editor fields.
+
 ## 0.2.1
 
 - Added a generic switch chassis with port names, live entity data, link and speed LEDs, and active PoE indicators.

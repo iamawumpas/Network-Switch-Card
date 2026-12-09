@@ -1,9 +1,11 @@
 import { LitElement, css, html, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { MAX_PORT_NAME_LENGTH } from "./config";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import { SPEEDS } from "./speeds";
+import type { EditorHomeAssistant } from "./entity-input";
+import "./entity-input";
 
 const portEntityFields = [
   ["status_entity", "Link status entity"],
@@ -17,14 +19,11 @@ const portEntityFields = [
   ["tx_packets_entity", "TX packets entity"]
 ] as const;
 
-interface HomeAssistant {
-  states: Record<string, unknown>;
-}
-
 @customElement("network-switch-card-editor")
 export class NetworkSwitchCardEditor extends LitElement {
-  @property({ attribute: false }) public hass?: HomeAssistant;
+  @property({ attribute: false }) public hass?: EditorHomeAssistant;
   @property({ attribute: false }) public config?: NetworkSwitchCardConfig;
+  @state() private addingPortsFor?: string;
 
   public setConfig(config: NetworkSwitchCardConfig): void {
     this.config = config;
@@ -63,16 +62,35 @@ export class NetworkSwitchCardEditor extends LitElement {
     if (!this.config?.devices) return;
     const id = this.config.devices[index].id;
     if (this.config.connections?.some((connection) => connection.from.device === id || connection.to.device === id)) return;
+    if (this.addingPortsFor === id) this.addingPortsFor = undefined;
     this.updateConfig({ devices: this.config.devices.filter((_, deviceIndex) => deviceIndex !== index) });
   }
 
-  private addPort(deviceIndex: number): void {
+  private async promptForPorts(deviceId: string): Promise<void> {
+    this.addingPortsFor = deviceId;
+    await this.updateComplete;
+    if (this.addingPortsFor === deviceId) {
+      this.renderRoot.querySelector<HTMLInputElement>('.add-ports-form input[name="count"]')?.focus();
+    }
+  }
+
+  private addPorts(event: Event, deviceIndex: number): void {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const input = form.querySelector<HTMLInputElement>('input[name="count"]');
+    if (!input || !input.reportValidity()) return;
     const device = this.config?.devices?.[deviceIndex];
     if (!device) return;
     const ports = [...(device.ports ?? [])];
+    const ids = new Set(ports.map((port) => port.id));
     let number = 1;
-    while (ports.some((port) => port.id === `port-${number}`)) number++;
-    ports.push({ id: `port-${number}` });
+    for (let added = 0; added < input.valueAsNumber; added++) {
+      while (ids.has(`port-${number}`)) number++;
+      const id = `port-${number++}`;
+      ids.add(id);
+      ports.push({ id });
+    }
+    this.addingPortsFor = undefined;
     this.updateDevice(deviceIndex, { ports });
   }
 
@@ -125,11 +143,9 @@ export class NetworkSwitchCardEditor extends LitElement {
               <strong>Current link speed</strong>
               <small>The entity takes priority. The manual speed is used only when no entity is configured.</small>
               <div class="field-grid">
-                <label>
-                  <span>Speed entity</span>
-                  <input .value=${port.speed_entity ?? ""} placeholder="sensor.example"
-                    @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { speed_entity: this.textValue(event) || undefined })} />
-                </label>
+                <network-switch-card-entity-input .hass=${this.hass} .label=${"Speed entity"} .value=${port.speed_entity ?? ""}
+                  @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updatePort(deviceIndex, portIndex, { speed_entity: event.detail.value })}>
+                </network-switch-card-entity-input>
                 <label>
                   <span>Manual link speed</span>
                   <select @change=${(event: Event) => {
@@ -147,11 +163,9 @@ export class NetworkSwitchCardEditor extends LitElement {
               <strong>Supported speeds</strong>
               <small>The entity overrides this port's switch-level speed group. If it is unavailable or invalid, the group is used. Use a supported_speeds list or comma-separated speeds with units.</small>
               <div class="field-grid">
-                <label>
-                  <span>Supported speeds entity</span>
-                  <input .value=${port.supported_speeds_entity ?? ""} placeholder="sensor.example"
-                    @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { supported_speeds_entity: this.textValue(event) || undefined })} />
-                </label>
+                <network-switch-card-entity-input .hass=${this.hass} .label=${"Supported speeds entity"} .value=${port.supported_speeds_entity ?? ""}
+                  @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updatePort(deviceIndex, portIndex, { supported_speeds_entity: event.detail.value })}>
+                </network-switch-card-entity-input>
                 <label>
                   <span>Port speed group</span>
                   <select @change=${(event: Event) => {
@@ -172,11 +186,10 @@ export class NetworkSwitchCardEditor extends LitElement {
               <strong>Port entities</strong>
               <div class="field-grid">
                 ${portEntityFields.map(([key, label]) => html`
-                  <label>
-                    <span>${label}</span>
-                    <input .value=${port[key] ?? ""} placeholder=${key === "status_entity" || key === "poe_status_entity" ? "binary_sensor.example" : "sensor.example"}
-                      @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { [key]: this.textValue(event) || undefined })} />
-                  </label>
+                  <network-switch-card-entity-input .hass=${this.hass} .label=${label} .value=${port[key] ?? ""}
+                    .placeholder=${key === "status_entity" || key === "poe_status_entity" ? "binary_sensor.example" : "sensor.example"}
+                    @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updatePort(deviceIndex, portIndex, { [key]: event.detail.value })}>
+                  </network-switch-card-entity-input>
                 `)}
               </div>
             </div>
@@ -213,11 +226,9 @@ export class NetworkSwitchCardEditor extends LitElement {
                 @input=${(event: Event) => this.updateDevice(index, { name: this.textValue(event) })} />
             </label>
             ${managed ? html`
-              <label>
-                <span>Device name entity</span>
-                <input .value=${device.name_entity ?? ""} placeholder="sensor.example"
-                  @input=${(event: Event) => this.updateDevice(index, { name_entity: this.textValue(event) || undefined })} />
-              </label>
+              <network-switch-card-entity-input .hass=${this.hass} .label=${"Device name entity"} .value=${device.name_entity ?? ""}
+                @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { name_entity: event.detail.value })}>
+              </network-switch-card-entity-input>
             ` : null}
           </div>
           ${managed ? null : html`
@@ -238,11 +249,9 @@ export class NetworkSwitchCardEditor extends LitElement {
                 <input .value=${device.model ?? ""} placeholder="e.g. EdgeSwitch 8 150W PoE"
                   @input=${(event: Event) => this.updateDevice(index, { model: this.textValue(event).trim() ? this.textValue(event) : undefined })} />
               </label>
-              <label>
-                <span>Device model entity</span>
-                <input .value=${device.model_entity ?? ""} placeholder="sensor.example"
-                  @input=${(event: Event) => this.updateDevice(index, { model_entity: this.textValue(event) || undefined })} />
-              </label>
+              <network-switch-card-entity-input .hass=${this.hass} .label=${"Device model entity"} .value=${device.model_entity ?? ""}
+                @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { model_entity: event.detail.value })}>
+              </network-switch-card-entity-input>
             </div>
           </div>
         ` : null}
@@ -258,11 +267,9 @@ export class NetworkSwitchCardEditor extends LitElement {
             </select>
           </label>
           ${managed ? html`
-            <label>
-              <span>Uplink entity</span>
-              <input .value=${device.uplink_entity ?? ""} placeholder="sensor.example"
-                @input=${(event: Event) => this.updateDevice(index, { uplink_entity: this.textValue(event) || undefined })} />
-            </label>
+            <network-switch-card-entity-input .hass=${this.hass} .label=${"Uplink entity"} .value=${device.uplink_entity ?? ""}
+              @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { uplink_entity: event.detail.value })}>
+            </network-switch-card-entity-input>
           ` : null}
         </div>
         ${managed ? html`
@@ -297,8 +304,22 @@ export class NetworkSwitchCardEditor extends LitElement {
           </div>
           <div class="ports-heading">
             <div><strong>Ports</strong><small>Expand a port to configure its sensors.</small></div>
-            <button type="button" class="add-port" @click=${() => this.addPort(index)}>Add port</button>
+            <button type="button" class="add-port" @click=${() => this.promptForPorts(device.id)}>Add port</button>
           </div>
+          ${this.addingPortsFor === device.id ? html`
+            <form class="add-ports-form" @submit=${(event: Event) => this.addPorts(event, index)}>
+              <label>
+                <span>Number of ports to add</span>
+                <input name="count" type="number" min="1" max="48" step="1" required .value=${"1"}
+                  aria-describedby=${`port-count-help-${index}`} />
+                <small id=${`port-count-help-${index}`}>Enter a whole number from 1 to 48.</small>
+              </label>
+              <div class="add-ports-actions">
+                <button type="submit">Add ports</button>
+                <button type="button" @click=${() => { this.addingPortsFor = undefined; }}>Cancel</button>
+              </div>
+            </form>
+          ` : null}
           ${repeat(device.ports ?? [], (port) => port.id, (port, portIndex) => this.renderPort(device, index, port, portIndex))}
         ` : null}
         ${device.type === "dumb_switch" ? html`
@@ -306,11 +327,10 @@ export class NetworkSwitchCardEditor extends LitElement {
             <strong>Switch state</strong>
             <small>The entity takes priority. The manual state is used only when no entity is configured.</small>
             <div class="field-grid">
-              <label>
-                <span>State or input_boolean entity</span>
-                <input .value=${device.state_entity ?? ""} placeholder="input_boolean.example"
-                  @input=${(event: Event) => this.updateDevice(index, { state_entity: this.textValue(event) || undefined })} />
-              </label>
+              <network-switch-card-entity-input .hass=${this.hass} .label=${"State or input_boolean entity"}
+                .value=${device.state_entity ?? ""} .placeholder=${"input_boolean.example"}
+                @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { state_entity: event.detail.value })}>
+              </network-switch-card-entity-input>
               <label>
                 <span>Manual state</span>
                 <select @change=${(event: Event) => {
@@ -324,11 +344,10 @@ export class NetworkSwitchCardEditor extends LitElement {
               </label>
             </div>
           </div>
-          <label>
-            <span>Action entity</span>
-            <input .value=${device.action_entity ?? ""} placeholder="input_boolean.example"
-              @input=${(event: Event) => this.updateDevice(index, { action_entity: this.textValue(event) || undefined })} />
-          </label>
+          <network-switch-card-entity-input .hass=${this.hass} .label=${"Action entity"}
+            .value=${device.action_entity ?? ""} .placeholder=${"input_boolean.example"}
+            @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { action_entity: event.detail.value })}>
+          </network-switch-card-entity-input>
         ` : null}
       </section>
     `;
@@ -377,6 +396,8 @@ export class NetworkSwitchCardEditor extends LitElement {
     .device-editor { padding: 12px; border-radius: 8px; background: var(--secondary-background-color, var(--card-background-color, transparent)); }
     .heading, .device-heading, .ports-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .heading > div, .ports-heading > div { display: grid; gap: 3px; }
+    .add-ports-form { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--divider-color, #777); border-radius: 6px; }
+    .add-ports-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
     .field-contents { display: contents; }
     .field-pair { display: grid; gap: 6px; padding: 10px; border-inline-start: 2px solid var(--primary-color, #03a9f4); background: var(--card-background-color, transparent); }

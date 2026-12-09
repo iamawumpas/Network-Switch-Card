@@ -31,9 +31,13 @@ function optionalString(record: Record<string, unknown>, key: string, context: s
   return value;
 }
 
+export function isEntityId(value: string): boolean {
+  return /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
+}
+
 function optionalEntity(record: Record<string, unknown>, key: string, context: string): string | undefined {
   const value = optionalString(record, key, context);
-  if (value !== undefined && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(value)) {
+  if (value !== undefined && !isEntityId(value)) {
     throw new ConfigError(`${context}.${key} must be a valid entity ID, such as sensor.example.`);
   }
   return value;

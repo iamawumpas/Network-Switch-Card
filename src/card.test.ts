@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkSwitchCard } from "./network-switch-card";
 import type { NetworkSwitchCardEditor } from "./network-switch-card-editor";
+import type { NetworkSwitchCardEntityInput } from "./entity-input";
 import type { NetworkSwitchCardConfig } from "./types";
 
 afterEach(() => {
@@ -116,18 +117,171 @@ describe("Home Assistant custom card integration", () => {
     const changed = vi.fn();
     editor.addEventListener("config-changed", changed);
     editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-port")!.click();
+    await editor.updateComplete;
+    expect(changed).not.toHaveBeenCalled();
+    expect(editor.shadowRoot!.activeElement).toBe(editor.shadowRoot!.querySelector(".add-ports-form input"));
+    editor.shadowRoot!.querySelector<HTMLFormElement>(".add-ports-form")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
     const config = changed.mock.calls[0][0].detail.config;
     expect(config.devices[0].ports).toEqual([{ id: "port-2", name: "2" }, { id: "port-1" }]);
     editor.setConfig(config);
     await editor.updateComplete;
-    const labels = [...editor.shadowRoot!.querySelectorAll(".port")[1].querySelectorAll("label")];
-    const input = labels.find((label) => label.textContent?.includes("Link status entity"))!.querySelector("input")!;
+    const entityInput = [...editor.shadowRoot!.querySelectorAll(".port")[1].querySelectorAll<NetworkSwitchCardEntityInput>("network-switch-card-entity-input")]
+      .find((element) => element.label === "Link status entity")!;
+    await entityInput.updateComplete;
+    const input = entityInput.shadowRoot!.querySelector("input")!;
     input.value = "binary_sensor.port_1";
     input.dispatchEvent(new Event("input"));
     expect(changed.mock.calls[1][0].detail.config.devices[0].ports[1]).toEqual({
       id: "port-1", status_entity: "binary_sensor.port_1"
     });
     expect(config.devices[0].ports[1].status_entity).toBeUndefined();
+  });
+
+  it("finds and selects entities by port number or device name without filtering by sensor type", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.hass = { states: {
+      "sensor.daribow_port_1_speed": { attributes: { friendly_name: "Daribow Port 1 Speed" } },
+      "binary_sensor.daribow_port_1_link": { attributes: { friendly_name: "Daribow Port 1 Link" } },
+      "sensor.daribow_port_10_speed": { attributes: { friendly_name: "Daribow Port 10 Speed" } },
+      "sensor.other_port_1_speed": { attributes: {} }
+    } };
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p" }] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const field = [...editor.shadowRoot!.querySelectorAll<NetworkSwitchCardEntityInput>(".port network-switch-card-entity-input")]
+      .find((element) => element.label === "Speed entity")!;
+    await field.updateComplete;
+    const input = field.shadowRoot!.querySelector<HTMLInputElement>("input")!;
+    input.focus();
+    input.value = "port 1";
+    input.dispatchEvent(new Event("input"));
+    await field.updateComplete;
+    const options = [...field.shadowRoot!.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options).toHaveLength(3);
+    expect(options.map((option) => option.textContent).join(" ")).not.toContain("port_10");
+    expect(changed).not.toHaveBeenCalled();
+    options.find((option) => option.textContent?.includes("binary_sensor.daribow_port_1_link"))!.click();
+    expect(changed.mock.calls[0][0].detail.config.devices[0].ports[0].speed_entity).toBe("binary_sensor.daribow_port_1_link");
+    editor.setConfig(changed.mock.calls[0][0].detail.config);
+    await editor.updateComplete;
+    await field.updateComplete;
+    expect(input.value).toBe("binary_sensor.daribow_port_1_link");
+    input.value = "daribow";
+    input.dispatchEvent(new Event("input"));
+    await field.updateComplete;
+    expect(field.shadowRoot!.querySelectorAll('[role="option"]')).toHaveLength(3);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await field.updateComplete;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed.mock.calls[1][0].detail.config.devices[0].ports[0].speed_entity)
+      .toBe("binary_sensor.daribow_port_1_link");
+  });
+
+  it("keeps unmatched search text visible without saving it and supports manual IDs", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.hass = { states: {} };
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p" }] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const field = [...editor.shadowRoot!.querySelectorAll<NetworkSwitchCardEntityInput>(".port network-switch-card-entity-input")]
+      .find((element) => element.label === "Link status entity")!;
+    await field.updateComplete;
+    const input = field.shadowRoot!.querySelector<HTMLInputElement>("input")!;
+    input.focus();
+    input.value = "missing name";
+    input.dispatchEvent(new Event("input"));
+    await field.updateComplete;
+    expect(field.shadowRoot!.textContent).toContain("No matching entities");
+    expect(changed).not.toHaveBeenCalled();
+    input.blur();
+    await field.updateComplete;
+    expect(input.value).toBe("missing name");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    input.value = "sensor.custom_entity";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[0][0].detail.config.devices[0].ports[0].status_entity).toBe("sensor.custom_entity");
+  });
+
+  it.each([1, 8, 48])("adds %i ports in one operation without ID collisions", async (count) => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    const original: NetworkSwitchCardConfig = {
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "First", type: "managed_switch", ports: [{ id: "port-2", name: "Router" }] },
+        { id: "b", name: "Second", type: "managed_switch", ports: [{ id: "keep" }] }
+      ]
+    };
+    editor.setConfig(original);
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-port")!.click();
+    await editor.updateComplete;
+    const form = editor.shadowRoot!.querySelector<HTMLFormElement>(".add-ports-form")!;
+    const input = form.querySelector<HTMLInputElement>("input")!;
+    input.value = String(count);
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(changed).toHaveBeenCalledOnce();
+    const devices = changed.mock.calls[0][0].detail.config.devices;
+    expect(devices[0].ports).toHaveLength(count + 1);
+    expect(devices[0].ports[0]).toEqual({ id: "port-2", name: "Router" });
+    expect(new Set(devices[0].ports.map((port: { id: string }) => port.id)).size).toBe(count + 1);
+    expect(devices[1]).toEqual(original.devices![1]);
+    expect(original.devices![0].ports).toHaveLength(1);
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".add-ports-form")).toBeNull();
+  });
+
+  it.each(["", "0", "1.5", "49"])("rejects invalid port count %s", async (value) => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch" }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-port")!.click();
+    await editor.updateComplete;
+    const form = editor.shadowRoot!.querySelector<HTMLFormElement>(".add-ports-form")!;
+    const input = form.querySelector<HTMLInputElement>("input")!;
+    input.value = value;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(input.validity.valid).toBe(false);
+    expect(changed).not.toHaveBeenCalled();
+    expect(form.textContent).toContain("whole number from 1 to 48");
+  });
+
+  it("cancels adding ports without changing the configuration", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch" }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-port")!.click();
+    await editor.updateComplete;
+    editor.shadowRoot!.querySelector<HTMLButtonElement>('.add-ports-form button[type="button"]')!.click();
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".add-ports-form")).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it("keeps the correct port expanded and editable when another port is removed", async () => {
@@ -171,7 +325,8 @@ describe("Home Assistant custom card integration", () => {
     editor.addEventListener("config-changed", changed);
     const labels = [...editor.shadowRoot!.querySelectorAll("label")];
     const state = labels.find((label) => label.textContent?.includes("Manual state"))!.querySelector("select")!;
-    const entity = labels.find((label) => label.textContent?.includes("State or input_boolean entity"))!.querySelector("input")!;
+    const entity = [...editor.shadowRoot!.querySelectorAll<NetworkSwitchCardEntityInput>("network-switch-card-entity-input")]
+      .find((element) => element.label === "State or input_boolean entity")!;
     expect(state.value).toBe("off");
     expect(entity.closest(".field-grid")).toBe(state.closest(".field-grid"));
     state.value = "on";
@@ -647,7 +802,8 @@ describe("Home Assistant custom card integration", () => {
     await editor.updateComplete;
     expect(editor.shadowRoot!.querySelector(".display-options")).toBeNull();
     expect(editor.shadowRoot!.textContent).not.toContain("Visible port details");
-    expect(editor.shadowRoot!.textContent).toContain("RX throughput entity");
+    expect([...editor.shadowRoot!.querySelectorAll<NetworkSwitchCardEntityInput>("network-switch-card-entity-input")]
+      .some((element) => element.label === "RX throughput entity")).toBe(true);
   });
 
   it("prevents removing a device while a connection references it", async () => {
