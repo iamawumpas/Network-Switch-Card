@@ -1,3 +1,12 @@
+## 0.2.1
+
+- Added a generic switch chassis with port names, live entity data, link and speed LEDs, and active PoE indicators.
+- Added a speed key based on configurable main and SFP/uplink port capabilities, with warnings for missing or inconsistent data.
+- Redesigned the visual editor with collapsible ports, grouped fields, and manual or entity-backed settings.
+- Port details now appear automatically when their sensors are mapped.
+- Added optional manual dumb-switch state and entity-backed switch names and models.
+- Port names are optional, limited to 15 characters, and cannot include domain names or periods.
+
 ## 0.1.1
 
 - Added an optional device model beneath the device name, which can be set in the visual editor.

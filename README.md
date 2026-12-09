@@ -2,24 +2,25 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.1.1
+Version: 0.2.1
 
 ## Current status
 
 This is an early development scaffold, not a finished network topology card:
 
+- A generic managed switch with SVG ports and live port details.
 - A LitElement-based custom card entrypoint.
-- A Lovelace visual editor for title, dimensions, and basic devices.
+- A Lovelace visual editor for title, dimensions, devices, and managed-switch ports.
 - An optional device model shown beneath each device name.
 - Configuration validation reported through Home Assistant's card error UI.
 - Managed switch, generic device, and dumb-switch configuration types.
-- Configuration fields for port and switch entities, which are not yet displayed.
+- Configurable link, speed, PoE, VLAN, throughput, and uplink entities.
 
-Device shapes are placeholders. Port rendering, topology connections, automatic links, and the full visual editor are not implemented yet.
+The generic switch is not a model-specific drawing. Other device shapes are placeholders. Topology connections, automatic links, and the full visual editor are not implemented yet.
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.1.1 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.2.1 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -32,6 +33,28 @@ npm test
 ```
 
 The build produces `dist/network-switch-card.js`, which can be installed using the same steps above.
+
+## Managed switches
+
+The card draws at least eight ports; additional configured ports appear on additional rows. Ports occupy slots in the order they are listed in the editor or YAML. Port names are optional and blank by default; configured names appear above their sockets and enabled metrics below them. The switch grows vertically to fit its contents and scrolls horizontally on narrow screens. The editor's **Add port** button creates a port with a unique ID; remove any connections referencing a port before deleting it.
+
+In the visual editor, expand a port to edit its entities. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
+
+Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
+
+Enter the switch name and optional model manually or map `name_entity` and `model_entity`. If an entity is unavailable or missing, its manual value is used instead. The optional card title remains above the switches.
+
+Mapped throughput, packet counts, PoE power and VLAN data are shown automatically; unmapped values are omitted. Throughput and packet counts can use separate RX and TX entities; `traffic_entity` remains available for a combined throughput sensor. These values come from existing entities and are not calculated by the card. The former `show_traffic`, `show_packets`, `show_poe` and `show_vlan` settings are accepted but no longer hide mapped entities.
+
+For link indicators, map an entity whose raw state is `on` for connected and `off` for disconnected. The link LED is green for connected, red for disconnected, and grey for unknown. A separate LED shows the negotiated speed using the chassis key; speed is not repeated beneath the port. It is outlined when the speed is unknown, unsupported by the colour key, or the link is down. The old `show_speed` setting is accepted but no longer controls a visible value. Map a PoE status entity to show a lightning symbol only while its state is `on`. Link, speed and PoE states are available to screen readers.
+
+Select the switch's supported speeds separately for main and SFP/uplink ports. Choose each port's speed group in the editor; ports default to the main group. These groups describe capabilities and do not determine the socket's physical type. The key shows the union of capabilities for configured ports, not the current negotiated speeds.
+
+An optional per-port `supported_speeds_entity` overrides its group's manual list. Its `supported_speeds` attribute must be a list, or its state must be a comma-separated list. Each value needs a bit-rate unit (for example `10 Mbit/s, 1 Gbit/s`); numeric values may instead use the entity's `unit_of_measurement`. If an entity is unavailable or invalid, the card reports this and uses its group's manual list. Older per-port `supported_speeds_mbps` values remain in use only while no switch-level list is configured for their group. The card also warns if a current speed contradicts the known capabilities. The colour palette is card-specific; physical switch LEDs vary by manufacturer.
+
+A port's current speed comes from `speed_entity`, or `speed_mbps` when no speed entity is configured. A configured but unavailable speed entity does not fall back to a potentially stale manual rate.
+
+Accessible port speed labels scale recognized bit-rate units using multiples of 1,000 (for example, `1000 Mbit/s` becomes `1 Gbs`). Values without a recognized unit are reported as provided by Home Assistant. Other mapped sensor values and their units are displayed as reported. No network scanning is performed.
 
 ## Example configuration
 
@@ -49,13 +72,20 @@ devices:
     y: 40
     width: 320
     height: 100
+    main_supported_speeds_mbps: [10, 100, 1000]
+    uplink_supported_speeds_mbps: [1000, 10000]
     ports:
       - id: port-1
-        name: "1"
         status_entity: binary_sensor.core_port_1
         speed_entity: sensor.core_port_1_speed
         poe_status_entity: binary_sensor.core_port_1_poe
         poe_power_entity: sensor.core_port_1_poe_power
+        rx_entity: sensor.core_port_1_rx
+        tx_entity: sensor.core_port_1_tx
+        rx_packets_entity: sensor.core_port_1_rx_packets
+        tx_packets_entity: sensor.core_port_1_tx_packets
+      - id: uplink
+        speed_group: uplink
   - id: rack-toggle
     name: Rack
     type: dumb_switch

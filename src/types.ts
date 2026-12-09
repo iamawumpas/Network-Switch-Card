@@ -5,10 +5,23 @@ export interface NetworkPortConfig {
   name?: string;
   status_entity?: string;
   speed_entity?: string;
+  speed_mbps?: number;
+  speed_group?: "main" | "uplink";
+  supported_speeds_entity?: string;
+  supported_speeds_mbps?: number[];
   poe_status_entity?: string;
   poe_power_entity?: string;
   vlan_entity?: string;
   traffic_entity?: string;
+  rx_entity?: string;
+  tx_entity?: string;
+  rx_packets_entity?: string;
+  tx_packets_entity?: string;
+  show_speed?: boolean;
+  show_traffic?: boolean;
+  show_packets?: boolean;
+  show_poe?: boolean;
+  show_vlan?: boolean;
 }
 
 export interface NetworkDeviceConfig {
@@ -16,6 +29,7 @@ export interface NetworkDeviceConfig {
   name: string;
   type: "managed_switch" | "generic" | "dumb_switch";
   model?: string;
+  model_entity?: string;
   template?: string;
   asset_url?: string;
   x?: number;
@@ -24,6 +38,8 @@ export interface NetworkDeviceConfig {
   height?: number;
   name_entity?: string;
   uplink_entity?: string;
+  main_supported_speeds_mbps?: number[];
+  uplink_supported_speeds_mbps?: number[];
   ports?: NetworkPortConfig[];
   boolean_value?: boolean;
   state_entity?: string;

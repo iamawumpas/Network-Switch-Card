@@ -1,12 +1,19 @@
-import { LitElement, css, html, type TemplateResult } from "lit";
+import { LitElement, css, html, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { validateAndNormalizeConfig } from "./config";
-import type { NetworkDeviceConfig, NetworkSwitchCardConfig } from "./types";
+import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
+import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
+interface EntityState {
+  state: string;
+  attributes: Record<string, unknown>;
+}
+
 interface HomeAssistant {
-  states: Record<string, { state: string; attributes: Record<string, unknown> }>;
+  states: Record<string, EntityState>;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
+  formatEntityState?(state: EntityState): string;
 }
 
 @customElement("network-switch-card")
@@ -38,9 +45,7 @@ export class NetworkSwitchCard extends LitElement {
   }
 
   private renderDevice(device: NetworkDeviceConfig): TemplateResult {
-    const title = device.name_entity
-      ? this.hass?.states[device.name_entity]?.state ?? device.name
-      : device.name;
+    const title = this.entityText(device.name_entity) ?? device.name;
     const isDumbSwitch = device.type === "dumb_switch";
     const rawState = device.state_entity
       ? this.hass?.states[device.state_entity]?.state
@@ -52,8 +57,9 @@ export class NetworkSwitchCard extends LitElement {
       booleanState !== undefined;
     const stateLabel = booleanState === undefined ? "Unknown or unavailable" : booleanState ? "On" : "Off";
 
+    const managed = device.type === "managed_switch";
     return html`
-      <div class="device ${device.type}" style=${`left:${device.x ?? 20}px;top:${device.y ?? 20}px;width:${device.width ?? 220}px;height:${device.height ?? 100}px`}>
+      <div class="device ${device.type}" style=${`left:${device.x ?? 20}px;top:${device.y ?? 20}px;width:${device.width ?? (managed ? 820 : 220)}px;${managed ? `min-height:${device.height ?? 100}px` : `height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -68,7 +74,152 @@ export class NetworkSwitchCard extends LitElement {
           <strong>${title}</strong>
           ${device.model ? html`<span class="device-kind">${device.model}</span>` : null}
           <span class="device-kind">${stateLabel} (read-only)</span>
-        ` : html`<strong>${title}</strong><span class="device-kind">${device.model ?? device.template ?? device.type}</span>`}
+        ` : managed ? this.renderSwitch(device, title) : html`
+          <strong>${title}</strong><span class="device-kind">${device.model ?? device.template ?? device.type}</span>
+        `}
+      </div>
+    `;
+  }
+
+  private entityText(entityId?: string): string | undefined {
+    if (!entityId) return undefined;
+    const value = this.hass?.states[entityId]?.state;
+    return value && value !== "unknown" && value !== "unavailable" ? value : undefined;
+  }
+
+  private entityValue(entityId: string): string {
+    const entity = this.hass?.states[entityId];
+    if (!entity) return "Not found";
+    if (entity.state === "unknown") return "Unknown";
+    if (entity.state === "unavailable") return "Unavailable";
+    if (this.hass?.formatEntityState) return this.hass.formatEntityState(entity);
+    const unit = entity.attributes.unit_of_measurement;
+    return typeof unit === "string" && unit ? `${entity.state} ${unit}` : entity.state;
+  }
+
+  private linkState(port?: NetworkPortConfig): string {
+    if (!port?.status_entity) return "Not configured";
+    const value = this.hass?.states[port.status_entity]?.state;
+    if (value === "on") return "Connected";
+    if (value === "off") return "Disconnected";
+    if (!value) return "Not found";
+    if (value === "unknown") return "Unknown";
+    if (value === "unavailable") return "Unavailable";
+    return `Unknown (${value})`;
+  }
+
+  private portSpeed(port: NetworkPortConfig): number | undefined {
+    if (!port.speed_entity) return port.speed_mbps;
+    const entity = this.hass?.states[port.speed_entity];
+    return entity ? speedInMbps(entity) : undefined;
+  }
+
+  private renderSwitch(device: NetworkDeviceConfig, title: string): TemplateResult {
+    const ports = device.ports ?? [];
+    const count = Math.max(8, ports.length);
+    const model = this.entityText(device.model_entity) ?? device.model;
+    const speeds = new Set<number>();
+    const notices: string[] = [];
+    for (const port of ports) {
+      const groupSpeeds = port.speed_group === "uplink"
+        ? device.uplink_supported_speeds_mbps
+        : device.main_supported_speeds_mbps;
+      const manual = groupSpeeds ?? port.supported_speeds_mbps ?? [];
+      const entity = port.supported_speeds_entity ? this.hass?.states[port.supported_speeds_entity] : undefined;
+      const detected = entity ? supportedSpeeds(entity) : undefined;
+      if (port.supported_speeds_entity && !detected) {
+        notices.push(`${port.name ?? port.id}: supported speeds entity unavailable or invalid${manual.length ? "; using manual speeds" : ""}.`);
+      } else if (!port.supported_speeds_entity && !manual.length) {
+        notices.push(`${port.name ?? port.id}: supported speeds not configured.`);
+      }
+      const capabilities = detected ?? manual;
+      for (const speed of capabilities) speeds.add(speed);
+      const currentSpeed = this.portSpeed(port);
+      if (capabilities.length && currentSpeed !== undefined && this.linkState(port) !== "Disconnected" &&
+        !capabilities.includes(currentSpeed)) {
+        notices.push(`${port.name ?? port.id}: current speed is not in its supported speeds.`);
+      }
+    }
+
+    return html`
+      <div class="switch-chassis">
+        <div class="switch-heading">
+          <div class="switch-identity">
+            <strong>${title}</strong>
+            ${model ? html`<span class="device-kind">${model}</span>` : null}
+            ${device.uplink_entity ? html`<span class="uplink">Uplink: ${this.entityValue(device.uplink_entity)}</span>` : null}
+          </div>
+          <div class="speed-legend" aria-label="Supported link speeds">
+            ${SPEEDS.filter((speed) => speeds.has(speed.mbps)).map((speed) => html`
+              <span class="legend-item"><span class="legend-dot" style=${`--speed-color:${speed.color}`}></span>${speed.label}</span>
+            `)}
+            ${notices.length ? html`
+              <details class="legend-notice">
+                <summary>${notices.length} capability warning${notices.length === 1 ? "" : "s"}</summary>
+                ${notices.map((notice) => html`<div>${notice}</div>`)}
+              </details>
+            ` : null}
+          </div>
+        </div>
+        <div class="ports-scroll">
+          <div class="ports-grid">
+            ${Array.from({ length: count }, (_, index) => this.renderPort(ports[index], index))}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderPort(port: NetworkPortConfig | undefined, index: number): TemplateResult {
+    const status = this.linkState(port);
+    const led = status === "Connected" ? "connected" : status === "Disconnected" ? "disconnected" : "unknown";
+    const poeEntity = port?.poe_status_entity;
+    const poeValue = poeEntity ? this.hass?.states[poeEntity]?.state : undefined;
+    const poeState = poeValue === "on" ? "active" : poeValue === "off" ? "inactive" : "unknown";
+    const poeLabel = poeEntity
+      ? `, PoE: ${poeState === "active" ? "Active" : poeState === "inactive" ? "Inactive" : this.entityValue(poeEntity)}`
+      : "";
+    const speedMbps = port ? this.portSpeed(port) : undefined;
+    const speed = status === "Disconnected" ? undefined : SPEEDS.find((candidate) => candidate.mbps === speedMbps);
+    const speedEntity = port?.speed_entity ? this.hass?.states[port.speed_entity] : undefined;
+    const speedText = speed?.label ?? (port?.speed_entity
+      ? (speedEntity ? formatPortSpeed(speedEntity) : undefined) ?? this.entityValue(port.speed_entity)
+      : "unknown");
+    const speedLabel = port ? `, speed: ${status === "Disconnected" ? "unavailable (link down)" : speedText}` : "";
+    const label = `Port ${index + 1}${port?.name ? ` (${port.name})` : ""}: ${status}${speedLabel}${poeLabel}`;
+    const portName = port?.name ?? "";
+    const fields = port ? [
+      ["PoE power", port.poe_power_entity],
+      ["VLAN", port.vlan_entity],
+      ["Throughput", port.traffic_entity],
+      ["RX", port.rx_entity],
+      ["TX", port.tx_entity],
+      ["RX pkt", port.rx_packets_entity],
+      ["TX pkt", port.tx_packets_entity]
+    ] as const : [];
+    return html`
+      <div class="port-cell">
+        <div class="port-name">${portName}</div>
+        <svg class="port-socket" viewBox="0 0 80 60" role="img" aria-label=${label}>
+          <title>${label}</title>
+          <rect x="6" y="5" width="68" height="48" rx="4" class="socket-frame"></rect>
+          <path d="M17 12 h46 v26 h-8 v8 h-30 v-8 h-8 z" class="port-inner"></path>
+          <circle cx="13" cy="12" r="3" class=${`port-led ${led}`}></circle>
+          ${port ? svg`
+            <circle cx="67" cy="12" r="3" class=${`speed-led ${speed ? "known" : "unknown"}`}
+              style=${speed ? `--speed-color:${speed.color}` : ""}></circle>
+          ` : null}
+          ${poeState === "active" ? svg`
+            <path d="M42 14 L32 28 H39 L36 41 L49 25 H42 L46 14 Z" class=${`poe-symbol ${poeState}`}></path>
+          ` : null}
+          <text x="40" y="57" text-anchor="middle" class="port-number">${index + 1}</text>
+        </svg>
+        <div class="port-values">
+          ${fields.map(([label, entity]) => {
+            if (entity === undefined) return null;
+            return html`<div class="port-value"><span>${label}: </span>${this.entityValue(entity)}</div>`;
+          })}
+        </div>
       </div>
     `;
   }
@@ -103,10 +254,31 @@ export class NetworkSwitchCard extends LitElement {
   static styles = css`
     :host { display: block; }
     h2 { margin: 0; padding: 16px 16px 8px; }
-    .canvas { position: relative; overflow: hidden; background: var(--ha-card-background, var(--card-background-color, transparent)); }
+    .canvas { position: relative; overflow: auto; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { position: absolute; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
-    .managed_switch { min-height: 64px; border-radius: 4px; background: linear-gradient(180deg, var(--secondary-background-color, #34383c), var(--card-background-color)); }
+    .managed_switch { max-width: 100%; min-height: 64px; border: 0; padding: 0; background: transparent; }
+    .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); overflow: hidden; }
+    .switch-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
+    .speed-legend { display: flex; justify-content: flex-end; align-content: flex-start; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
+    .legend-notice { flex-basis: 100%; color: var(--secondary-text-color); text-align: right; }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
+    .ports-scroll { overflow-x: auto; }
+    .ports-grid { display: grid; grid-template-columns: repeat(8, minmax(84px, 1fr)); gap: 12px 4px; padding: 8px; min-width: 704px; box-sizing: border-box; }
+    .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
+    .port-socket { display: block; width: 100%; max-width: 80px; height: auto; margin: auto; }
+    .socket-frame { fill: #202428; stroke: #777; }
+    .port-inner { fill: #080a0b; stroke: #555; }
+    .port-led.connected { fill: var(--success-color, #43a047); }
+    .port-led.disconnected { fill: var(--error-color, #db4437); }
+    .port-led.unknown { fill: #8b9298; }
+    .speed-led.known { fill: var(--speed-color); }
+    .speed-led.unknown { fill: none; stroke: #aaa; stroke-width: 1.5; }
+    .poe-symbol.active { fill: #fff; }
+    .port-number { fill: var(--primary-text-color, #fff); font-size: 9px; }
+    .port-value { margin-top: 4px; }
+    .uplink { display: block; margin-top: 6px; font-size: 12px; }
     .toggle { width: 100%; height: 100%; border: 0; border-radius: 6px; color: var(--text-primary-color, white); cursor: pointer; }
     .toggle.on { background: var(--success-color, #43a047); }
     .toggle.off { background: var(--error-color, #db4437); }

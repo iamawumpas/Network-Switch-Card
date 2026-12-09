@@ -4,8 +4,11 @@ import type {
   NetworkPortConfig,
   NetworkSwitchCardConfig
 } from "./types";
+import { SPEEDS } from "./speeds";
 
 export class ConfigError extends Error {}
+
+export const MAX_PORT_NAME_LENGTH = 15;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -48,6 +51,17 @@ function optionalNumber(record: Record<string, unknown>, key: string, context: s
   return value;
 }
 
+function optionalSupportedSpeeds(record: Record<string, unknown>, key: string, context: string): number[] | undefined {
+  const value = record[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) ||
+    value.some((speed) => typeof speed !== "number" || !SPEEDS.some((candidate) => candidate.mbps === speed)) ||
+    new Set(value).size !== value.length) {
+    throw new ConfigError(`${context}.${key} must contain unique supported speeds in Mbit/s.`);
+  }
+  return value;
+}
+
 function parsePort(value: unknown, context: string): NetworkPortConfig {
   if (!isRecord(value)) throw new ConfigError(`${context} must be an object.`);
   const port: NetworkPortConfig = { ...value, id: requireString(value, "id", context) };
@@ -55,15 +69,44 @@ function parsePort(value: unknown, context: string): NetworkPortConfig {
     "name",
     "status_entity",
     "speed_entity",
+    "supported_speeds_entity",
     "poe_status_entity",
     "poe_power_entity",
     "vlan_entity",
-    "traffic_entity"
+    "traffic_entity",
+    "rx_entity",
+    "tx_entity",
+    "rx_packets_entity",
+    "tx_packets_entity"
   ] as const) {
     const parsed = key === "name"
       ? optionalString(value, key, context)
       : optionalEntity(value, key, context);
+    if (key === "name" && parsed !== undefined &&
+      (parsed.length > MAX_PORT_NAME_LENGTH || parsed.includes("."))) {
+      throw new ConfigError(`${context}.name must be at most ${MAX_PORT_NAME_LENGTH} characters and must not include a domain name or period.`);
+    }
     if (parsed !== undefined) port[key] = parsed;
+  }
+  if (value.speed_mbps !== undefined) {
+    if (typeof value.speed_mbps !== "number" || !SPEEDS.some((speed) => speed.mbps === value.speed_mbps)) {
+      throw new ConfigError(`${context}.speed_mbps must be a supported speed in Mbit/s.`);
+    }
+    port.speed_mbps = value.speed_mbps;
+  }
+  const supportedSpeeds = optionalSupportedSpeeds(value, "supported_speeds_mbps", context);
+  if (supportedSpeeds !== undefined) port.supported_speeds_mbps = supportedSpeeds;
+  if (value.speed_group !== undefined) {
+    if (value.speed_group !== "main" && value.speed_group !== "uplink") {
+      throw new ConfigError(`${context}.speed_group must be main or uplink.`);
+    }
+    port.speed_group = value.speed_group;
+  }
+  for (const key of ["show_speed", "show_traffic", "show_packets", "show_poe", "show_vlan"] as const) {
+    if (value[key] !== undefined && typeof value[key] !== "boolean") {
+      throw new ConfigError(`${context}.${key} must be a Boolean.`);
+    }
+    if (typeof value[key] === "boolean") port[key] = value[key];
   }
   return port;
 }
@@ -78,7 +121,7 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
   }
 
   const device: NetworkDeviceConfig = { ...value, id, name, type };
-  for (const key of ["model", "template", "asset_url", "name_entity", "uplink_entity", "state_entity", "action_entity"] as const) {
+  for (const key of ["model", "model_entity", "template", "asset_url", "name_entity", "uplink_entity", "state_entity", "action_entity"] as const) {
     const parsed = key.endsWith("_entity")
       ? optionalEntity(value, key, context)
       : optionalString(value, key, context);
@@ -87,6 +130,10 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
   for (const key of ["x", "y", "width", "height"] as const) {
     const parsed = optionalNumber(value, key, context);
     if (parsed !== undefined) device[key] = parsed;
+  }
+  for (const key of ["main_supported_speeds_mbps", "uplink_supported_speeds_mbps"] as const) {
+    const speeds = optionalSupportedSpeeds(value, key, context);
+    if (speeds !== undefined) device[key] = speeds;
   }
   if (value.boolean_value !== undefined) {
     if (typeof value.boolean_value !== "boolean") {

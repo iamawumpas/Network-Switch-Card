@@ -1,6 +1,21 @@
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import type { NetworkDeviceConfig, NetworkSwitchCardConfig } from "./types";
+import { repeat } from "lit/directives/repeat.js";
+import { MAX_PORT_NAME_LENGTH } from "./config";
+import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
+import { SPEEDS } from "./speeds";
+
+const portEntityFields = [
+  ["status_entity", "Link status entity"],
+  ["poe_status_entity", "PoE status entity"],
+  ["poe_power_entity", "PoE power entity"],
+  ["vlan_entity", "VLAN entity"],
+  ["traffic_entity", "Combined throughput entity"],
+  ["rx_entity", "RX throughput entity"],
+  ["tx_entity", "TX throughput entity"],
+  ["rx_packets_entity", "RX packets entity"],
+  ["tx_packets_entity", "TX packets entity"]
+] as const;
 
 interface HomeAssistant {
   states: Record<string, unknown>;
@@ -51,112 +66,339 @@ export class NetworkSwitchCardEditor extends LitElement {
     this.updateConfig({ devices: this.config.devices.filter((_, deviceIndex) => deviceIndex !== index) });
   }
 
+  private addPort(deviceIndex: number): void {
+    const device = this.config?.devices?.[deviceIndex];
+    if (!device) return;
+    const ports = [...(device.ports ?? [])];
+    let number = 1;
+    while (ports.some((port) => port.id === `port-${number}`)) number++;
+    ports.push({ id: `port-${number}` });
+    this.updateDevice(deviceIndex, { ports });
+  }
+
+  private updatePort(deviceIndex: number, portIndex: number, changes: Partial<NetworkPortConfig>): void {
+    const ports = this.config?.devices?.[deviceIndex]?.ports;
+    if (!ports) return;
+    this.updateDevice(deviceIndex, {
+      ports: ports.map((port, index) => index === portIndex ? { ...port, ...changes } : port)
+    });
+  }
+
+  private removePort(deviceIndex: number, portIndex: number): void {
+    const device = this.config?.devices?.[deviceIndex];
+    const port = device?.ports?.[portIndex];
+    if (!device || !port) return;
+    if (this.config?.connections?.some((connection) =>
+      (connection.from.device === device.id && connection.from.port === port.id) ||
+      (connection.to.device === device.id && connection.to.port === port.id)
+    )) return;
+    this.updateDevice(deviceIndex, { ports: device.ports!.filter((_, index) => index !== portIndex) });
+  }
+
   private textValue(event: Event): string {
     return (event.currentTarget as HTMLInputElement).value;
+  }
+
+  private renderPort(device: NetworkDeviceConfig, deviceIndex: number, port: NetworkPortConfig, portIndex: number): TemplateResult {
+    const connected = (this.config?.connections ?? []).some((connection) =>
+      (connection.from.device === device.id && connection.from.port === port.id) ||
+      (connection.to.device === device.id && connection.to.port === port.id)
+    );
+    return html`
+      <div class="port">
+        <details class="port-details">
+          <summary>Port ${portIndex + 1}${port.name ? ` - ${port.name}` : ""}</summary>
+          <div class="port-content">
+            <label>
+              <span>Port name</span>
+              <input .value=${port.name ?? ""} maxlength=${MAX_PORT_NAME_LENGTH} pattern="[^.]*"
+                aria-describedby=${`port-name-help-${deviceIndex}-${portIndex}`}
+                @input=${(event: Event) => {
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (!input.validity.valid || input.value.length > MAX_PORT_NAME_LENGTH) return;
+                  this.updatePort(deviceIndex, portIndex, { name: input.value || undefined });
+                }} />
+              <small id=${`port-name-help-${deviceIndex}-${portIndex}`}>Maximum ${MAX_PORT_NAME_LENGTH} characters; omit domains and periods.</small>
+            </label>
+
+            <div class="field-pair">
+              <strong>Current link speed</strong>
+              <small>The entity takes priority. The manual speed is used only when no entity is configured.</small>
+              <div class="field-grid">
+                <label>
+                  <span>Speed entity</span>
+                  <input .value=${port.speed_entity ?? ""} placeholder="sensor.example"
+                    @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { speed_entity: this.textValue(event) || undefined })} />
+                </label>
+                <label>
+                  <span>Manual link speed</span>
+                  <select @change=${(event: Event) => {
+                    const value = (event.currentTarget as HTMLSelectElement).value;
+                    this.updatePort(deviceIndex, portIndex, { speed_mbps: value ? Number(value) : undefined });
+                  }}>
+                    <option value="" .selected=${port.speed_mbps === undefined}>Not configured</option>
+                    ${SPEEDS.map((speed) => html`<option value=${String(speed.mbps)} .selected=${port.speed_mbps === speed.mbps}>${speed.label}</option>`)}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="field-pair">
+              <strong>Supported speeds</strong>
+              <small>The entity overrides this port's switch-level speed group. If it is unavailable or invalid, the group is used. Use a supported_speeds list or comma-separated speeds with units.</small>
+              <div class="field-grid">
+                <label>
+                  <span>Supported speeds entity</span>
+                  <input .value=${port.supported_speeds_entity ?? ""} placeholder="sensor.example"
+                    @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { supported_speeds_entity: this.textValue(event) || undefined })} />
+                </label>
+                <label>
+                  <span>Port speed group</span>
+                  <select @change=${(event: Event) => {
+                    const value = (event.currentTarget as HTMLSelectElement).value;
+                    this.updatePort(deviceIndex, portIndex, { speed_group: value === "uplink" ? "uplink" : "main" });
+                  }}>
+                    <option value="main" .selected=${port.speed_group !== "uplink"}>Main ports</option>
+                    <option value="uplink" .selected=${port.speed_group === "uplink"}>SFP / uplink ports</option>
+                  </select>
+                </label>
+              </div>
+              ${port.supported_speeds_mbps !== undefined &&
+                (port.speed_group === "uplink" ? device.uplink_supported_speeds_mbps : device.main_supported_speeds_mbps) === undefined
+                ? html`<small>Legacy per-port manual speeds are in use until a switch-level list is configured.</small>` : null}
+            </div>
+
+            <div class="entity-fields">
+              <strong>Port entities</strong>
+              <div class="field-grid">
+                ${portEntityFields.map(([key, label]) => html`
+                  <label>
+                    <span>${label}</span>
+                    <input .value=${port[key] ?? ""} placeholder=${key === "status_entity" || key === "poe_status_entity" ? "binary_sensor.example" : "sensor.example"}
+                      @input=${(event: Event) => this.updatePort(deviceIndex, portIndex, { [key]: this.textValue(event) || undefined })} />
+                  </label>
+                `)}
+              </div>
+            </div>
+          </div>
+        </details>
+        <button type="button" class="remove-port" ?disabled=${connected}
+          title=${connected ? "Remove this port's connections in YAML before removing the port." : "Remove port"}
+          aria-label=${`Remove port ${portIndex + 1}${port.name ? `: ${port.name}` : ""}`}
+          @click=${() => this.removePort(deviceIndex, portIndex)}>Remove</button>
+        ${connected ? html`<small class="remove-help">Remove this port's connections in YAML before removing the port.</small>` : null}
+      </div>
+    `;
+  }
+
+  private renderDevice(device: NetworkDeviceConfig, index: number): TemplateResult {
+    const connected = (this.config?.connections ?? []).some((connection) =>
+      connection.from.device === device.id || connection.to.device === device.id
+    );
+    const managed = device.type === "managed_switch";
+    return html`
+      <section class="device-editor" aria-label=${device.name || `Device ${index + 1}`}>
+        <div class="device-heading">
+          <strong>${device.name || `Device ${index + 1}`}</strong>
+          <button type="button" class="remove" ?disabled=${connected}
+            @click=${() => this.removeDevice(index)}>Remove</button>
+        </div>
+        ${connected ? html`<small>Remove this device's connections in YAML before removing the device.</small>` : null}
+        <div class=${managed ? "field-pair" : "field-grid"}>
+          ${managed ? html`<strong>Device name</strong><small>The entity overrides the manual name when available.</small>` : null}
+          <div class=${managed ? "field-grid" : "field-contents"}>
+            <label>
+              <span>${managed ? "Manual name" : "Name"}</span>
+              <input .value=${device.name}
+                @input=${(event: Event) => this.updateDevice(index, { name: this.textValue(event) })} />
+            </label>
+            ${managed ? html`
+              <label>
+                <span>Device name entity</span>
+                <input .value=${device.name_entity ?? ""} placeholder="sensor.example"
+                  @input=${(event: Event) => this.updateDevice(index, { name_entity: this.textValue(event) || undefined })} />
+              </label>
+            ` : null}
+          </div>
+          ${managed ? null : html`
+            <label>
+              <span>Device model</span>
+              <input .value=${device.model ?? ""} placeholder="e.g. EdgeSwitch 8 150W PoE"
+                @input=${(event: Event) => this.updateDevice(index, { model: this.textValue(event).trim() ? this.textValue(event) : undefined })} />
+            </label>
+          `}
+        </div>
+        ${managed ? html`
+          <div class="field-pair">
+            <strong>Device model</strong>
+            <small>The entity overrides the manual model when available.</small>
+            <div class="field-grid">
+              <label>
+                <span>Manual model</span>
+                <input .value=${device.model ?? ""} placeholder="e.g. EdgeSwitch 8 150W PoE"
+                  @input=${(event: Event) => this.updateDevice(index, { model: this.textValue(event).trim() ? this.textValue(event) : undefined })} />
+              </label>
+              <label>
+                <span>Device model entity</span>
+                <input .value=${device.model_entity ?? ""} placeholder="sensor.example"
+                  @input=${(event: Event) => this.updateDevice(index, { model_entity: this.textValue(event) || undefined })} />
+              </label>
+            </div>
+          </div>
+        ` : null}
+        <div class="field-grid">
+          <label>
+            <span>Type</span>
+            <select @change=${(event: Event) => this.updateDevice(index, {
+              type: (event.currentTarget as HTMLSelectElement).value as NetworkDeviceConfig["type"]
+            })}>
+              <option value="managed_switch" .selected=${device.type === "managed_switch"}>Managed switch</option>
+              <option value="generic" .selected=${device.type === "generic"}>Generic device</option>
+              <option value="dumb_switch" .selected=${device.type === "dumb_switch"}>Dumb switch</option>
+            </select>
+          </label>
+          ${managed ? html`
+            <label>
+              <span>Uplink entity</span>
+              <input .value=${device.uplink_entity ?? ""} placeholder="sensor.example"
+                @input=${(event: Event) => this.updateDevice(index, { uplink_entity: this.textValue(event) || undefined })} />
+            </label>
+          ` : null}
+        </div>
+        ${managed ? html`
+          <div class="field-pair">
+            <strong>Manually supported speeds</strong>
+            <small>Select the supported rates for each port group. Choose the group for each port below.</small>
+            <div class="field-grid">
+              ${([
+                ["main_supported_speeds_mbps", "Main ports"],
+                ["uplink_supported_speeds_mbps", "SFP / uplink ports"]
+              ] as const).map(([key, label]) => html`
+                <fieldset class="speed-choices">
+                  <legend>${label}</legend>
+                  <div class="checkbox-grid">
+                    ${SPEEDS.map((speed) => html`
+                      <label class="checkbox">
+                        <input type="checkbox" .checked=${(device[key] ?? []).includes(speed.mbps)}
+                          @change=${(event: Event) => {
+                            const selected = device[key] ?? [];
+                            const checked = (event.currentTarget as HTMLInputElement).checked;
+                            this.updateDevice(index, {
+                              [key]: checked ? [...selected, speed.mbps] : selected.filter((value) => value !== speed.mbps)
+                            });
+                          }} />
+                        <span>${speed.label}</span>
+                      </label>
+                    `)}
+                  </div>
+                </fieldset>
+              `)}
+            </div>
+          </div>
+          <div class="ports-heading">
+            <div><strong>Ports</strong><small>Expand a port to configure its sensors.</small></div>
+            <button type="button" class="add-port" @click=${() => this.addPort(index)}>Add port</button>
+          </div>
+          ${repeat(device.ports ?? [], (port) => port.id, (port, portIndex) => this.renderPort(device, index, port, portIndex))}
+        ` : null}
+        ${device.type === "dumb_switch" ? html`
+          <div class="field-pair">
+            <strong>Switch state</strong>
+            <small>The entity takes priority. The manual state is used only when no entity is configured.</small>
+            <div class="field-grid">
+              <label>
+                <span>State or input_boolean entity</span>
+                <input .value=${device.state_entity ?? ""} placeholder="input_boolean.example"
+                  @input=${(event: Event) => this.updateDevice(index, { state_entity: this.textValue(event) || undefined })} />
+              </label>
+              <label>
+                <span>Manual state</span>
+                <select @change=${(event: Event) => {
+                  const value = (event.currentTarget as HTMLSelectElement).value;
+                  this.updateDevice(index, { boolean_value: value === "" ? undefined : value === "on" });
+                }}>
+                  <option value="" .selected=${device.boolean_value === undefined}>Not configured</option>
+                  <option value="on" .selected=${device.boolean_value === true}>On</option>
+                  <option value="off" .selected=${device.boolean_value === false}>Off</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <label>
+            <span>Action entity</span>
+            <input .value=${device.action_entity ?? ""} placeholder="input_boolean.example"
+              @input=${(event: Event) => this.updateDevice(index, { action_entity: this.textValue(event) || undefined })} />
+          </label>
+        ` : null}
+      </section>
+    `;
   }
 
   protected render(): TemplateResult {
     const config = this.config ?? { type: "custom:network-switch-card" as const };
     return html`
       <div class="editor">
-        <label>
-          <span>Title</span>
-          <input
-            .value=${config.title ?? ""}
-            @input=${(event: Event) => this.updateConfig({ title: this.textValue(event) || undefined })}
-          />
-        </label>
-        <div class="dimensions">
-          <label>
-            <span>Width</span>
-            <input
-              type="number"
-              min="1"
-              .value=${String(config.width ?? "")}
-              @input=${(event: Event) => this.updateConfig({ width: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })}
-            />
-          </label>
-          <label>
-            <span>Height</span>
-            <input
-              type="number"
-              min="1"
-              .value=${String(config.height ?? 360)}
-              @input=${(event: Event) => this.updateConfig({ height: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })}
-            />
-          </label>
-        </div>
-        <div class="heading">
-          <strong>Devices</strong>
-          <button type="button" @click=${this.addDevice}>Add device</button>
-        </div>
-        ${(config.devices ?? []).map((device, index) => html`
-          <fieldset>
-            <legend>${device.name || `Device ${index + 1}`}</legend>
+        <section class="section">
+          <strong>Card settings</strong>
+          <small>Set the optional title and dashboard canvas size.</small>
+          <div class="field-grid">
             <label>
-              <span>Name</span>
-              <input
-                .value=${device.name}
-                @input=${(event: Event) => this.updateDevice(index, { name: this.textValue(event) })}
-              />
+              <span>Title</span>
+              <input .value=${config.title ?? ""}
+                @input=${(event: Event) => this.updateConfig({ title: this.textValue(event) || undefined })} />
             </label>
             <label>
-              <span>Device model</span>
-              <input
-                .value=${device.model ?? ""}
-                placeholder="e.g. EdgeSwitch 8 150W PoE"
-                @input=${(event: Event) => this.updateDevice(index, { model: this.textValue(event).trim() ? this.textValue(event) : undefined })}
-              />
+              <span>Width</span>
+              <input type="number" min="1" .value=${String(config.width ?? "")}
+                @input=${(event: Event) => this.updateConfig({ width: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })} />
             </label>
             <label>
-              <span>Type</span>
-              <select
-                .value=${device.type}
-                @change=${(event: Event) => this.updateDevice(index, {
-                  type: (event.currentTarget as HTMLSelectElement).value as NetworkDeviceConfig["type"]
-                })}
-              >
-                <option value="managed_switch">Managed switch</option>
-                <option value="generic">Generic device</option>
-                <option value="dumb_switch">Dumb switch</option>
-              </select>
+              <span>Height</span>
+              <input type="number" min="1" .value=${String(config.height ?? 360)}
+                @input=${(event: Event) => this.updateConfig({ height: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })} />
             </label>
-            ${device.type === "dumb_switch" ? html`
-              <label>
-                <span>State or input_boolean entity</span>
-                <input
-                  .value=${device.state_entity ?? ""}
-                  @input=${(event: Event) => this.updateDevice(index, { state_entity: this.textValue(event) || undefined })}
-                />
-              </label>
-              <label>
-                <span>Action entity</span>
-                <input
-                  .value=${device.action_entity ?? ""}
-                  @input=${(event: Event) => this.updateDevice(index, { action_entity: this.textValue(event) || undefined })}
-                />
-              </label>
-            ` : null}
-            <button type="button" class="remove"
-              ?disabled=${(config.connections ?? []).some((connection) => connection.from.device === device.id || connection.to.device === device.id)}
-              @click=${() => this.removeDevice(index)}>Remove</button>
-            ${(config.connections ?? []).some((connection) => connection.from.device === device.id || connection.to.device === device.id)
-              ? html`<small>Remove this device's connections in YAML before removing the device.</small>`
-              : null}
-          </fieldset>
-        `)}
+          </div>
+        </section>
+        <section class="section">
+          <div class="heading">
+            <div><strong>Devices</strong><small>Configure switches and their port entities.</small></div>
+            <button type="button" @click=${this.addDevice}>Add device</button>
+          </div>
+          ${repeat(config.devices ?? [], (device) => device.id, (device, index) => this.renderDevice(device, index))}
+        </section>
       </div>
     `;
   }
 
   static styles = css`
-    .editor { display: grid; gap: 16px; }
-    label { display: grid; gap: 6px; }
-    input, select { box-sizing: border-box; min-height: 36px; width: 100%; }
-    .dimensions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .heading { display: flex; align-items: center; justify-content: space-between; }
-    fieldset { display: grid; gap: 12px; border: 1px solid var(--divider-color); }
-    button { min-height: 36px; }
-    .remove { justify-self: start; color: var(--error-color); }
+    :host { display: block; color: var(--primary-text-color); }
+    .editor, .section, .device-editor, .port-content { display: grid; gap: 12px; }
+    .section { border: 1px solid var(--divider-color, #777); border-radius: 10px; padding: 14px; }
+    .device-editor { padding: 12px; border-radius: 8px; background: var(--secondary-background-color, var(--card-background-color, transparent)); }
+    .heading, .device-heading, .ports-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .heading > div, .ports-heading > div { display: grid; gap: 3px; }
+    .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+    .field-contents { display: contents; }
+    .field-pair { display: grid; gap: 6px; padding: 10px; border-inline-start: 2px solid var(--primary-color, #03a9f4); background: var(--card-background-color, transparent); }
+    label { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
+    label > span, legend, small { color: var(--secondary-text-color, inherit); }
+    small { font-size: 12px; line-height: 1.4; }
+    input, select, button { box-sizing: border-box; min-height: 36px; font: inherit; color: inherit; }
+    input:not([type="checkbox"]), select { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--card-background-color, transparent); }
+    input:invalid + small { color: var(--error-color, #b00020); }
+    button { padding: 6px 10px; border: 1px solid var(--divider-color, #777); border-radius: 6px; background: transparent; cursor: pointer; white-space: nowrap; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .remove, .remove-port { color: var(--error-color, #b00020); }
+    .port { position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; }
+    .port-details > summary { cursor: pointer; padding: 12px 88px 12px 10px; font-weight: 600; overflow-wrap: anywhere; }
+    .port-content { padding: 0 10px 12px; }
+    .entity-fields .field-grid { margin-top: 8px; }
+    .remove-port { position: absolute; top: 4px; right: 6px; }
+    .remove-help { display: block; padding: 0 10px 8px; }
+    fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 5px; font-size: 12px; }
+    .checkbox-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 95px), 1fr)); gap: 6px 10px; }
+    label.checkbox { display: flex; align-items: center; gap: 6px; }
+    .checkbox input { width: auto; min-height: 0; margin: 0; }
   `;
 }

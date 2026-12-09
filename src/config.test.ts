@@ -43,6 +43,25 @@ describe("validateAndNormalizeConfig", () => {
     expect(result.devices?.[0].ports?.[0].poe_power_entity).toBe("sensor.core_port_1_poe");
   });
 
+  it("accepts a 15-character port name without restricting the port ID", () => {
+    const result = validateAndNormalizeConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [
+        { id: "an.identifier.longer.than.15", name: "123456789012345" }
+      ] }]
+    });
+    expect(result.devices?.[0].ports?.[0]).toEqual({
+      id: "an.identifier.longer.than.15", name: "123456789012345"
+    });
+  });
+
+  it.each(["1234567890123456", "printer.local"])("rejects port name %s", (name) => {
+    expect(() => validateAndNormalizeConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", name }] }]
+    })).toThrow("devices[0].ports[0].name must be at most 15 characters and must not include a domain name or period.");
+  });
+
   it("rejects duplicate device ids", () => {
     expect(() => validateAndNormalizeConfig({
       type: "custom:network-switch-card",
@@ -77,6 +96,15 @@ describe("validateAndNormalizeConfig", () => {
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", width: -10 }] }, "devices[0].width"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", model: 42 }] }, "devices[0].model"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", model: " " }] }, "devices[0].model"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", model_entity: "bad" }] }, "devices[0].model_entity"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", show_packets: "yes" }] }] }, "devices[0].ports[0].show_packets"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", speed_mbps: -1 }] }] }, "devices[0].ports[0].speed_mbps"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", supported_speeds_mbps: [1000, 1000] }] }] }, "devices[0].ports[0].supported_speeds_mbps"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", supported_speeds_mbps: [1000, 1234] }] }] }, "devices[0].ports[0].supported_speeds_mbps"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", supported_speeds_entity: "bad" }] }] }, "devices[0].ports[0].supported_speeds_entity"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", main_supported_speeds_mbps: [1000, 1000] }] }, "devices[0].main_supported_speeds_mbps"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", uplink_supported_speeds_mbps: [1234] }] }, "devices[0].uplink_supported_speeds_mbps"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", speed_group: "other" }] }] }, "devices[0].ports[0].speed_group"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", name_entity: "not-an-entity" }] }, "devices[0].name_entity"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", status_entity: "" }] }] }, "devices[0].ports[0].status_entity"]
   ])("rejects invalid configuration values %#", (fields, message) => {

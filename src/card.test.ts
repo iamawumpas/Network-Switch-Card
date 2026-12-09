@@ -105,6 +105,551 @@ describe("Home Assistant custom card integration", () => {
       .toBe("Generic switch");
   });
 
+  it("adds a port and edits its entity mappings without dropping existing configuration", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "switch", name: "Switch", type: "managed_switch", ports: [{ id: "port-2", name: "2" }] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-port")!.click();
+    const config = changed.mock.calls[0][0].detail.config;
+    expect(config.devices[0].ports).toEqual([{ id: "port-2", name: "2" }, { id: "port-1" }]);
+    editor.setConfig(config);
+    await editor.updateComplete;
+    const labels = [...editor.shadowRoot!.querySelectorAll(".port")[1].querySelectorAll("label")];
+    const input = labels.find((label) => label.textContent?.includes("Link status entity"))!.querySelector("input")!;
+    input.value = "binary_sensor.port_1";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[1][0].detail.config.devices[0].ports[1]).toEqual({
+      id: "port-1", status_entity: "binary_sensor.port_1"
+    });
+    expect(config.devices[0].ports[1].status_entity).toBeUndefined();
+  });
+
+  it("keeps the correct port expanded and editable when another port is removed", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [
+        { id: "a", name: "Router" }, { id: "b", name: "Server" }
+      ] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const ports = editor.shadowRoot!.querySelectorAll(".port");
+    const expanded = ports[1].querySelector<HTMLDetailsElement>("details")!;
+    expect(ports[0].querySelector("details")!.open).toBe(false);
+    expect(expanded.open).toBe(false);
+    expanded.open = true;
+    ports[0].querySelector<HTMLButtonElement>(".remove-port")!.click();
+    editor.setConfig(changed.mock.calls[0][0].detail.config);
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".port details")).toBe(expanded);
+    expect(expanded.open).toBe(true);
+    expect(expanded.querySelector("summary")?.textContent).toContain("Port 1 - Server");
+    const input = expanded.querySelector<HTMLInputElement>("input[maxlength]")!;
+    input.value = "Printer";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[1][0].detail.config.devices[0].ports).toEqual([{ id: "b", name: "Printer" }]);
+  });
+
+  it("edits a dumb switch manual state alongside its state entity", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "d", name: "Switch", type: "dumb_switch", boolean_value: false, state_entity: "input_boolean.switch" }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const labels = [...editor.shadowRoot!.querySelectorAll("label")];
+    const state = labels.find((label) => label.textContent?.includes("Manual state"))!.querySelector("select")!;
+    const entity = labels.find((label) => label.textContent?.includes("State or input_boolean entity"))!.querySelector("input")!;
+    expect(state.value).toBe("off");
+    expect(entity.closest(".field-grid")).toBe(state.closest(".field-grid"));
+    state.value = "on";
+    state.dispatchEvent(new Event("change"));
+    expect(changed.mock.calls[0][0].detail.config.devices[0]).toMatchObject({
+      boolean_value: true, state_entity: "input_boolean.switch"
+    });
+  });
+
+  it("limits the editor port name and flags domain-qualified input without saving it", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", name: "Printer" }] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const input = editor.shadowRoot!.querySelector<HTMLInputElement>('.port input[maxlength]')!;
+    expect(input.maxLength).toBe(15);
+    input.value = "printer.local";
+    input.dispatchEvent(new Event("input"));
+    expect(input.validity.patternMismatch).toBe(true);
+    expect(changed).not.toHaveBeenCalled();
+    input.value = "1234567890123456";
+    input.dispatchEvent(new Event("input"));
+    expect(changed).not.toHaveBeenCalled();
+    input.value = "123456789012345";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[0][0].detail.config.devices[0].ports[0].name).toBe("123456789012345");
+  });
+
+  it("leaves all unnamed port labels blank regardless of their IDs", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [
+        { id: "long-port-identifier" }, { id: "printer.local" }, { id: "short-id" }
+      ] }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const labels = [...card.shadowRoot!.querySelectorAll(".port-name")].map((element) => element.textContent?.trim());
+    expect(labels.slice(0, 3)).toEqual(["", "", ""]);
+  });
+
+  it("prevents removing a port referenced by a connection", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "b", name: "B", type: "generic", ports: [{ id: "p" }] }
+      ],
+      connections: [{ id: "c", from: { device: "a", port: "p" }, to: { device: "b", port: "p" } }]
+    });
+    await editor.updateComplete;
+    expect(editor.shadowRoot?.querySelector<HTMLButtonElement>(".remove-port")?.disabled).toBe(true);
+  });
+
+  it("draws eight ports with each port's details inside the switch chassis", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{
+        id: "switch", name: "Switch", type: "managed_switch", uplink_entity: "sensor.uplink",
+        ports: [
+          { id: "p1", name: "1", status_entity: "binary_sensor.link1", speed_entity: "sensor.speed1", poe_power_entity: "sensor.poe1" },
+          { id: "p2", name: "2", status_entity: "binary_sensor.link2", vlan_entity: "sensor.vlan2", traffic_entity: "sensor.traffic2" }
+        ]
+      }]
+    });
+    card.hass = {
+      states: {
+        "binary_sensor.link1": { state: "on", attributes: {} },
+        "sensor.speed1": { state: "1000", attributes: { unit_of_measurement: "Mbit/s" } },
+        "sensor.poe1": { state: "unavailable", attributes: {} },
+        "binary_sensor.link2": { state: "unknown", attributes: {} },
+        "sensor.vlan2": { state: "10", attributes: {} },
+        "sensor.traffic2": { state: "5", attributes: { unit_of_measurement: "Mbit/s" } },
+        "sensor.uplink": { state: "Port 8", attributes: {} }
+      },
+      callService: vi.fn()
+    };
+    document.body.append(card);
+    await card.updateComplete;
+    const chassis = card.shadowRoot!.querySelector(".switch-chassis")!;
+    const ports = chassis.querySelectorAll(".port-cell");
+    expect(ports).toHaveLength(8);
+    expect(chassis.querySelector("strong")?.textContent).toBe("Switch");
+    expect(card.shadowRoot!.querySelector(".connected")).not.toBeNull();
+    expect(ports[0].querySelector("svg")?.getAttribute("aria-label")).toContain("speed: 1 Gbs");
+    expect(ports[0].querySelector(".port-values")?.textContent).not.toContain("1 Gbs");
+    expect(ports[2].querySelector(".port-name")?.textContent).toBe("");
+    expect(ports[0].querySelector(".port-status")).toBeNull();
+    expect(ports[0].textContent).toContain("Unavailable");
+    expect(chassis.textContent).toContain("Uplink: Port 8");
+    expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("Unknown");
+    expect(ports[1].textContent).toContain("10");
+    expect(ports[1].textContent).toContain("5 Mbit/s");
+    card.hass = { ...card.hass!, states: { ...card.hass!.states, "binary_sensor.link2": { state: "off", attributes: {} } } };
+    await card.updateComplete;
+    expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("Disconnected");
+  });
+
+  it("renders additional ports and does not treat an unrecognized link state as disconnected", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{
+        id: "switch", name: "Switch", type: "managed_switch",
+        ports: Array.from({ length: 9 }, (_, index) => ({
+          id: `p${index + 1}`,
+          status_entity: index === 0 ? "sensor.link" : undefined
+        }))
+      }]
+    });
+    card.hass = { states: { "sensor.link": { state: "negotiating", attributes: {} } }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelectorAll(".port-cell")).toHaveLength(9);
+    expect(card.shadowRoot!.querySelector(".port-led.unknown")).not.toBeNull();
+    expect(card.shadowRoot!.querySelector(".port-socket")?.getAttribute("aria-label")).toContain("Unknown (negotiating)");
+  });
+
+  it("places names above ports and updates link and PoE indicators", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{
+        id: "p", name: "Router", status_entity: "binary_sensor.link", poe_status_entity: "binary_sensor.poe"
+      }] }]
+    });
+    card.hass = { states: {
+      "binary_sensor.link": { state: "on", attributes: {} },
+      "binary_sensor.poe": { state: "on", attributes: {} }
+    }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const port = card.shadowRoot!.querySelector(".port-cell")!;
+    expect(port.firstElementChild?.classList.contains("port-name")).toBe(true);
+    expect(port.children[1].classList.contains("port-socket")).toBe(true);
+    expect(port.querySelector(".port-led.connected")).not.toBeNull();
+    expect(port.querySelector(".poe-led")).toBeNull();
+    expect(port.querySelector(".poe-symbol.active")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(port.querySelector("svg")?.getAttribute("aria-label")).toContain("PoE: Active");
+    expect(port.querySelector(".port-values")?.textContent).not.toContain("PoE:");
+
+    card.hass = { ...card.hass!, states: {
+      "binary_sensor.link": { state: "off", attributes: {} },
+      "binary_sensor.poe": { state: "off", attributes: {} }
+    } };
+    await card.updateComplete;
+    expect(port.querySelector(".port-led.disconnected")).not.toBeNull();
+    expect(port.querySelector(".poe-led")).toBeNull();
+    expect(port.querySelector(".poe-symbol")).toBeNull();
+    expect(port.querySelector("svg")?.getAttribute("aria-label")).toContain("PoE: Inactive");
+
+    card.hass = { ...card.hass!, states: {
+      "binary_sensor.link": { state: "unavailable", attributes: {} },
+      "binary_sensor.poe": { state: "unavailable", attributes: {} }
+    } };
+    await card.updateComplete;
+    expect(port.querySelector(".port-led.unknown")).not.toBeNull();
+    expect(port.querySelector(".poe-symbol")).toBeNull();
+    expect(port.querySelector("svg")?.getAttribute("aria-label")).toContain("PoE: Unavailable");
+  });
+
+  it("only shows PoE when its entity is mapped and active", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", ports: [
+          { id: "a" }, { id: "b", poe_status_entity: "binary_sensor.poe", show_poe: false },
+          { id: "c", poe_status_entity: "binary_sensor.missing" }
+        ]
+      }]
+    });
+    card.hass = { states: { "binary_sensor.poe": { state: "on", attributes: {} } }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const ports = card.shadowRoot!.querySelectorAll(".port-cell");
+    expect(ports[0].querySelector(".poe-symbol")).toBeNull();
+    expect(ports[1].querySelector(".poe-symbol.active")).not.toBeNull();
+    expect(ports[2].querySelector(".poe-symbol")).toBeNull();
+    expect(ports[2].querySelector("svg")?.getAttribute("aria-label")).toContain("PoE: Not found");
+  });
+
+  it("colours speed LEDs and shows only supported speeds across all ports", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [
+        { id: "a", status_entity: "binary_sensor.a", speed_entity: "sensor.speed",
+          supported_speeds_mbps: [10, 100, 1000] },
+        { id: "b", status_entity: "binary_sensor.b", speed_mbps: 2500, supported_speeds_mbps: [2500] }
+      ] }]
+    });
+    card.hass = { states: {
+      "binary_sensor.a": { state: "on", attributes: {} },
+      "binary_sensor.b": { state: "on", attributes: {} },
+      "sensor.speed": { state: "1000", attributes: { unit_of_measurement: "Mbit/s" } }
+    }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const ports = card.shadowRoot!.querySelectorAll(".port-cell");
+    expect(ports[0].querySelector(".speed-led.known")?.getAttribute("style")).toContain("#38c172");
+    expect(ports[1].querySelector(".speed-led.known")?.getAttribute("style")).toContain("#20d7dc");
+    expect(ports[1].querySelector(".port-values")?.textContent?.trim()).toBe("");
+    expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("speed: 2.5 Gbs");
+    const legend = card.shadowRoot!.querySelector(".speed-legend")!;
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
+      .toEqual(["10 Mbs", "100 Mbs", "1 Gbs", "2.5 Gbs"]);
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim())).not.toContain("5 Gbs");
+
+    card.hass = { ...card.hass!, states: { ...card.hass!.states,
+      "binary_sensor.a": { state: "off", attributes: {} } } };
+    await card.updateComplete;
+    expect(ports[0].querySelector(".port-led.disconnected")).not.toBeNull();
+    expect(ports[0].querySelector(".speed-led.unknown")).not.toBeNull();
+    expect(ports[0].querySelector("svg")?.getAttribute("aria-label")).toContain("link down");
+  });
+
+  it("uses supported-speed entities and explicitly reports a manual fallback", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", uplink_supported_speeds_mbps: [1000], ports: [
+        { id: "p", name: "Uplink", speed_group: "uplink", supported_speeds_entity: "sensor.capabilities" }
+      ] }]
+    });
+    card.hass = { states: { "sensor.capabilities": { state: "ready", attributes: {
+      supported_speeds: [10, 100, 1000], unit_of_measurement: "Mbit/s"
+    } } }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const legend = card.shadowRoot!.querySelector(".speed-legend")!;
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
+      .toEqual(["10 Mbs", "100 Mbs", "1 Gbs"]);
+    expect(legend.querySelector(".legend-notice")).toBeNull();
+    card.hass = { ...card.hass!, states: { "sensor.capabilities": { state: "unavailable", attributes: {} } } };
+    await card.updateComplete;
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim())).toEqual(["1 Gbs"]);
+    expect(legend.textContent).toContain("using manual speeds");
+  });
+
+  it("does not infer capabilities or fall back to a stale manual rate when a speed entity is unavailable", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch",
+        ports: [{ id: "p", speed_entity: "sensor.speed", speed_mbps: 1000 }] }]
+    });
+    card.hass = { states: { "sensor.speed": { state: "unavailable", attributes: {} } }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelector(".speed-led.unknown")).not.toBeNull();
+    expect(card.shadowRoot!.querySelectorAll(".legend-item")).toHaveLength(0);
+    expect(card.shadowRoot!.querySelector(".legend-notice")?.textContent).toContain("not configured");
+    expect(card.shadowRoot!.querySelector(".port-cell svg")?.getAttribute("aria-label")).toContain("speed: Unavailable");
+  });
+
+  it("warns when the current speed contradicts known capabilities", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch",
+        ports: [{ id: "p", speed_mbps: 2500, supported_speeds_mbps: [1000] }] }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const legend = card.shadowRoot!.querySelector(".speed-legend")!;
+    expect(legend.textContent).toContain("current speed is not in its supported speeds");
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim())).toEqual(["1 Gbs"]);
+  });
+
+  it("uses each port's switch-level speed group for the key and warnings", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch",
+        main_supported_speeds_mbps: [10, 100, 1000], uplink_supported_speeds_mbps: [1000, 10000],
+        ports: [
+          { id: "a", speed_mbps: 10000 }, { id: "b", speed_group: "uplink", speed_mbps: 10000 }
+        ]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const legend = card.shadowRoot!.querySelector(".speed-legend")!;
+    expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
+      .toEqual(["10 Mbs", "100 Mbs", "1 Gbs", "10 Gbs"]);
+    expect(legend.querySelector(".legend-notice")?.textContent).toContain("a: current speed is not in its supported speeds");
+    expect(legend.querySelector(".legend-notice")?.textContent).not.toContain("b: current speed");
+  });
+
+  it("preserves legacy port capabilities unless a switch-level group is configured", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    const device = {
+      id: "s", name: "Switch", type: "managed_switch" as const,
+      ports: [{ id: "p", supported_speeds_mbps: [1000] }]
+    };
+    card.setConfig({ type: "custom:network-switch-card", devices: [device] });
+    document.body.append(card);
+    await card.updateComplete;
+    const legend = card.shadowRoot!.querySelector(".speed-legend")!;
+    expect(legend.querySelector(".legend-item")?.textContent?.trim()).toBe("1 Gbs");
+    card.setConfig({ type: "custom:network-switch-card", devices: [{ ...device, main_supported_speeds_mbps: [] }] });
+    await card.updateComplete;
+    expect(legend.querySelectorAll(".legend-item")).toHaveLength(0);
+    expect(legend.textContent).toContain("supported speeds not configured");
+  });
+
+  it("allows manual speed and capability selection in the editor", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", speed_mbps: 1000 }] }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const labels = [...editor.shadowRoot!.querySelectorAll(".port label")];
+    const manual = labels.find((label) => label.textContent?.includes("Manual link speed"))!.querySelector("select")!;
+    expect(manual.value).toBe("1000");
+    manual.value = "2500";
+    manual.dispatchEvent(new Event("change"));
+    expect(changed.mock.calls[0][0].detail.config.devices[0].ports[0].speed_mbps).toBe(2500);
+    editor.setConfig(changed.mock.calls[0][0].detail.config);
+    await editor.updateComplete;
+    expect(manual.value).toBe("2500");
+    const groups = editor.shadowRoot!.querySelectorAll(".speed-choices");
+    expect(groups).toHaveLength(2);
+    const checkbox = [...groups[0].querySelectorAll("label")]
+      .find((label) => label.textContent?.includes("1 Gbs"))!.querySelector<HTMLInputElement>("input")!;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+    expect(changed.mock.calls[1][0].detail.config.devices[0].main_supported_speeds_mbps).toEqual([1000]);
+    editor.setConfig(changed.mock.calls[1][0].detail.config);
+    await editor.updateComplete;
+    const group = labels.find((label) => label.textContent?.includes("Port speed group"))!.querySelector("select")!;
+    expect(group.value).toBe("main");
+    group.value = "uplink";
+    group.dispatchEvent(new Event("change"));
+    expect(changed.mock.calls[2][0].detail.config.devices[0]).toMatchObject({
+      main_supported_speeds_mbps: [1000], ports: [{ id: "p", speed_mbps: 2500, speed_group: "uplink" }]
+    });
+    editor.setConfig(changed.mock.calls[2][0].detail.config);
+    await editor.updateComplete;
+    const uplinkCheckbox = [...groups[1].querySelectorAll("label")]
+      .find((label) => label.textContent?.trim() === "10 Gbs")!.querySelector<HTMLInputElement>("input")!;
+    uplinkCheckbox.checked = true;
+    uplinkCheckbox.dispatchEvent(new Event("change"));
+    expect(changed.mock.calls[3][0].detail.config.devices[0]).toMatchObject({
+      main_supported_speeds_mbps: [1000], uplink_supported_speeds_mbps: [10000]
+    });
+  });
+
+  it("uses Home Assistant formatting for mapped sensor values and shows missing entities", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{
+        id: "switch", name: "Switch", type: "managed_switch",
+        ports: [{ id: "p1", speed_entity: "sensor.speed", poe_status_entity: "binary_sensor.missing" }]
+      }]
+    });
+    card.hass = {
+      states: { "sensor.speed": { state: "1000", attributes: {} } },
+      formatEntityState: () => "1 Gbit/s",
+      callService: vi.fn()
+    };
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot!.textContent).toContain("1 Gbit/s");
+    expect(card.shadowRoot!.textContent).toContain("Not found");
+  });
+
+  it("uses available hostname and model entities, falling back to manually configured text", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", title: "Network",
+      devices: [{ id: "s", name: "Manual name", name_entity: "sensor.name", model: "Manual model",
+        model_entity: "sensor.model", type: "managed_switch" }]
+    });
+    card.hass = { states: { "sensor.name": { state: "Hostname", attributes: {} },
+      "sensor.model": { state: "Model A", attributes: {} } }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const chassis = card.shadowRoot!.querySelector(".switch-chassis")!;
+    expect(chassis.querySelector("strong")?.textContent).toBe("Hostname");
+    expect(chassis.querySelector(".device-kind")?.textContent).toBe("Model A");
+    expect(card.shadowRoot!.querySelector("h2")?.textContent).toBe("Network");
+    card.hass = { ...card.hass!, states: { "sensor.name": { state: "unavailable", attributes: {} },
+      "sensor.model": { state: "unknown", attributes: {} } } };
+    await card.updateComplete;
+    expect(chassis.querySelector("strong")?.textContent).toBe("Manual name");
+    expect(chassis.querySelector(".device-kind")?.textContent).toBe("Manual model");
+  });
+
+  it("shows mapped metrics and omits unmapped ones regardless of legacy visibility settings", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", ports: [
+          { id: "a", name: "Router", speed_entity: "sensor.speed", show_speed: false,
+            rx_entity: "sensor.rx", tx_entity: "sensor.tx", show_traffic: false,
+            rx_packets_entity: "sensor.rx_packets", tx_packets_entity: "sensor.tx_packets", show_packets: false,
+            poe_power_entity: "sensor.poe", show_poe: false, vlan_entity: "sensor.vlan", show_vlan: false },
+          { id: "b", name: "Server", speed_entity: "sensor.speed", rx_entity: "sensor.rx" }
+        ]
+      }]
+    });
+    card.hass = { states: Object.fromEntries([
+      ["sensor.speed", "1000"], ["sensor.rx", "2"], ["sensor.tx", "3"],
+      ["sensor.rx_packets", "4"], ["sensor.tx_packets", "5"], ["sensor.poe", "6"], ["sensor.vlan", "7"]
+    ].map(([id, state]) => [id, { state, attributes: {} }])), callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const ports = card.shadowRoot!.querySelectorAll(".port-cell");
+    expect(ports[0].textContent).toContain("Router");
+    expect(ports[0].textContent).not.toContain("Speed:");
+    expect(ports[0].textContent).toContain("RX: 2");
+    expect(ports[0].textContent).toContain("TX: 3");
+    expect(ports[0].textContent).toContain("RX pkt: 4");
+    expect(ports[0].textContent).toContain("TX pkt: 5");
+    expect(ports[0].textContent).toContain("PoE power: 6");
+    expect(ports[0].textContent).toContain("VLAN: 7");
+    expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("1000");
+    expect(ports[1].querySelector(".port-values")?.textContent).toContain("RX: 2");
+    expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("TX:");
+    expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("VLAN:");
+  });
+
+  it.each([
+    ["10", "Mbit/s", "10 Mbs"],
+    ["100", "Mbit/s", "100 Mbs"],
+    ["1000", "Mbit/s", "1 Gbs"],
+    ["2500", "Mbit/s", "2.5 Gbs"],
+    ["5000", "Mbit/s", "5 Gbs"],
+    ["10000", "Mbit/s", "10 Gbs"],
+    ["1000000000", "bps", "1 Gbs"],
+    ["0.1", "Gbit/s", "100 Mbs"],
+    ["0", "Mbit/s", "0 Mbs"],
+    ["1.25 Gbps", undefined, "1.25 Gbs"],
+    ["1000", "MB/s", "1000 MB/s"],
+    ["1000", undefined, "1000"],
+    ["unknown", "Mbit/s", "Unknown"]
+  ])("reports port speed %s %s as %s to assistive technology", async (state, unit, expected) => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", speed_entity: "sensor.speed" }] }]
+    });
+    card.hass = {
+      states: { "sensor.speed": { state, attributes: unit ? { unit_of_measurement: unit } : {} } },
+      callService: vi.fn()
+    };
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelector(".port-cell svg")?.getAttribute("aria-label")).toContain(`speed: ${expected}`);
+    expect(card.shadowRoot!.querySelector(".port-values")?.textContent?.trim()).toBe("");
+  });
+
+  it("does not show per-port visibility controls in the editor", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", speed_entity: "sensor.speed" }] }]
+    });
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".display-options")).toBeNull();
+    expect(editor.shadowRoot!.textContent).not.toContain("Visible port details");
+    expect(editor.shadowRoot!.textContent).toContain("RX throughput entity");
+  });
+
   it("prevents removing a device while a connection references it", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
