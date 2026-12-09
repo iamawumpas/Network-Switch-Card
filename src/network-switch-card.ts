@@ -62,10 +62,13 @@ export class NetworkSwitchCard extends LitElement {
             @click=${() => this.toggleDumbSwitch(device)}
           >
             <span>${title}: ${stateLabel}</span>
+            ${device.model ? html`<span class="toggle-model">${device.model}</span>` : null}
           </button>
         ` : isDumbSwitch ? html`
-          <strong>${title}</strong><span class="device-kind">${stateLabel} (read-only)</span>
-        ` : html`<strong>${title}</strong><span class="device-kind">${device.template ?? device.type}</span>`}
+          <strong>${title}</strong>
+          ${device.model ? html`<span class="device-kind">${device.model}</span>` : null}
+          <span class="device-kind">${stateLabel} (read-only)</span>
+        ` : html`<strong>${title}</strong><span class="device-kind">${device.model ?? device.template ?? device.type}</span>`}
       </div>
     `;
   }
@@ -107,6 +110,7 @@ export class NetworkSwitchCard extends LitElement {
     .toggle { width: 100%; height: 100%; border: 0; border-radius: 6px; color: var(--text-primary-color, white); cursor: pointer; }
     .toggle.on { background: var(--success-color, #43a047); }
     .toggle.off { background: var(--error-color, #db4437); }
+    .toggle-model { display: block; margin-top: 6px; font-size: 12px; }
     .action-error { color: var(--error-color); padding: 0 16px; }
   `;
 }

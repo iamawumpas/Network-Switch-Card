@@ -15,6 +15,7 @@ export interface NetworkDeviceConfig {
   id: string;
   name: string;
   type: "managed_switch" | "generic" | "dumb_switch";
+  model?: string;
   template?: string;
   asset_url?: string;
   x?: number;

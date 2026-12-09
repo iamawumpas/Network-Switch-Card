@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Added an optional device model beneath the device name, which can be set in the visual editor.
+
 ## 0.1.0
 
 - Added an early dashboard card for arranging placeholder network devices.

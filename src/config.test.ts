@@ -75,6 +75,8 @@ describe("validateAndNormalizeConfig", () => {
     [{ height: -1 }, "card.height"],
     [{ width: Infinity }, "card.width"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", width: -10 }] }, "devices[0].width"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", model: 42 }] }, "devices[0].model"],
+    [{ devices: [{ id: "x", name: "X", type: "managed_switch", model: " " }] }, "devices[0].model"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", name_entity: "not-an-entity" }] }, "devices[0].name_entity"],
     [{ devices: [{ id: "x", name: "X", type: "managed_switch", ports: [{ id: "1", status_entity: "" }] }] }, "devices[0].ports[0].status_entity"]
   ])("rejects invalid configuration values %#", (fields, message) => {

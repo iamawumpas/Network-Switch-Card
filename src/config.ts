@@ -78,7 +78,7 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
   }
 
   const device: NetworkDeviceConfig = { ...value, id, name, type };
-  for (const key of ["template", "asset_url", "name_entity", "uplink_entity", "state_entity", "action_entity"] as const) {
+  for (const key of ["model", "template", "asset_url", "name_entity", "uplink_entity", "state_entity", "action_entity"] as const) {
     const parsed = key.endsWith("_entity")
       ? optionalEntity(value, key, context)
       : optionalString(value, key, context);

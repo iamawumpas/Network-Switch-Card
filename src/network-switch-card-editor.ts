@@ -101,6 +101,14 @@ export class NetworkSwitchCardEditor extends LitElement {
               />
             </label>
             <label>
+              <span>Device model</span>
+              <input
+                .value=${device.model ?? ""}
+                placeholder="e.g. EdgeSwitch 8 150W PoE"
+                @input=${(event: Event) => this.updateDevice(index, { model: this.textValue(event).trim() ? this.textValue(event) : undefined })}
+              />
+            </label>
+            <label>
               <span>Type</span>
               <select
                 .value=${device.type}

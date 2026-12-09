@@ -47,6 +47,64 @@ describe("Home Assistant custom card integration", () => {
       .toEqual(["device-2", "device-1"]);
   });
 
+  it("edits and clears the optional device model", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "switch", name: "Daribow", type: "managed_switch" }]
+    });
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const input = editor.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="e.g. EdgeSwitch 8 150W PoE"]')!;
+    input.value = "EdgeSwitch 8 150W PoE";
+    input.dispatchEvent(new Event("input"));
+    const config = changed.mock.calls[0][0].detail.config;
+    expect(config.devices[0]).toMatchObject({ name: "Daribow", type: "managed_switch", model: input.value });
+    editor.setConfig(config);
+    await editor.updateComplete;
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[1][0].detail.config.devices[0].model).toBeUndefined();
+  });
+
+  it("shows a device model below its name and preserves the existing fallback", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "Daribow", type: "managed_switch", model: "EdgeSwitch 8 150W PoE" },
+        { id: "b", name: "Other", type: "generic", template: "Existing template" }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const devices = card.shadowRoot!.querySelectorAll(".device");
+    expect(devices[0].querySelector("strong")?.textContent).toBe("Daribow");
+    expect(devices[0].querySelector(".device-kind")?.textContent).toBe("EdgeSwitch 8 150W PoE");
+    expect(devices[1].querySelector(".device-kind")?.textContent).toBe("Existing template");
+  });
+
+  it.each([false, true])("shows a dumb switch model when controllable is %s", async (controllable) => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{
+        id: "rack", name: "Rack", type: "dumb_switch", model: "Generic switch",
+        state_entity: "input_boolean.rack", action_entity: "input_boolean.rack"
+      }]
+    });
+    card.hass = {
+      states: { "input_boolean.rack": { state: controllable ? "on" : "unavailable", attributes: {} } },
+      callService: vi.fn()
+    };
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot?.querySelector(controllable ? ".toggle-model" : ".device-kind")?.textContent)
+      .toBe("Generic switch");
+  });
+
   it("prevents removing a device while a connection references it", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
