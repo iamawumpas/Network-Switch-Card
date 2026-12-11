@@ -421,7 +421,7 @@ describe("Home Assistant custom card integration", () => {
     expect(chassis.querySelector("strong")?.textContent).toBe("Switch");
     expect(card.shadowRoot!.querySelector(".connected")).not.toBeNull();
     expect(ports[0].querySelector("svg")?.getAttribute("aria-label")).toContain("speed: 1 Gbs");
-    expect(ports[0].querySelector(".port-values")?.textContent).not.toContain("1 Gbs");
+    expect(ports[0].querySelector(".port-values")?.textContent).toContain("1 Gbs");
     expect(ports[2].querySelector(".port-name")?.textContent).toBe("");
     expect(ports[0].querySelector(".port-status")).toBeNull();
     expect(ports[0].textContent).toContain("Unavailable");
@@ -432,6 +432,46 @@ describe("Home Assistant custom card integration", () => {
     card.hass = { ...card.hass!, states: { ...card.hass!.states, "binary_sensor.link2": { state: "off", attributes: {} } } };
     await card.updateComplete;
     expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("Disconnected");
+  });
+
+  it("opens only the selected port's details and keeps them live", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [
+        { id: "a", name: "Router", rx_entity: "sensor.rx" },
+        { id: "b", name: "Server", tx_entity: "sensor.tx" }
+      ] }]
+    });
+    card.hass = { states: {
+      "sensor.rx": { state: "2", attributes: {} },
+      "sensor.tx": { state: "3", attributes: {} }
+    }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const ports = card.shadowRoot!.querySelectorAll(".port-cell");
+    const dialog = ports[0].querySelector("dialog")!;
+    const otherDialog = ports[1].querySelector("dialog")!;
+    expect(ports[0].querySelector(".port-name")?.textContent).toBe("Router");
+    expect(dialog.open).toBe(false);
+    expect(otherDialog.open).toBe(false);
+    expect(dialog.getAttribute("aria-label")).toBe("Port 1 (Router) details");
+    dialog.showModal = vi.fn(() => { dialog.open = true; });
+    ports[0].querySelector<HTMLButtonElement>(".port-button")!.click();
+    expect(dialog.showModal).toHaveBeenCalledOnce();
+    expect(dialog.open).toBe(true);
+    expect(otherDialog.open).toBe(false);
+    expect(dialog.textContent).toContain("RX: 2");
+    expect(dialog.textContent).not.toContain("TX: 3");
+    expect(dialog.querySelector("form")?.getAttribute("method")).toBe("dialog");
+    card.hass = { ...card.hass!, states: { ...card.hass!.states, "sensor.rx": { state: "8", attributes: {} } } };
+    await card.updateComplete;
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("RX: 8");
+    dialog.close = vi.fn(() => { dialog.open = false; });
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dialog.close).toHaveBeenCalledOnce();
+    expect(dialog.open).toBe(false);
   });
 
   it("renders additional ports and does not treat an unrecognized link state as disconnected", async () => {
@@ -470,12 +510,12 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     const port = card.shadowRoot!.querySelector(".port-cell")!;
     expect(port.firstElementChild?.classList.contains("port-name")).toBe(true);
-    expect(port.children[1].classList.contains("port-socket")).toBe(true);
+    expect(port.children[1].classList.contains("port-button")).toBe(true);
     expect(port.querySelector(".port-led.connected")).not.toBeNull();
     expect(port.querySelector(".poe-led")).toBeNull();
     expect(port.querySelector(".poe-symbol.active")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
     expect(port.querySelector("svg")?.getAttribute("aria-label")).toContain("PoE: Active");
-    expect(port.querySelector(".port-values")?.textContent).not.toContain("PoE:");
+    expect(port.querySelector(".port-values")?.textContent).toContain("PoE: Active");
 
     card.hass = { ...card.hass!, states: {
       "binary_sensor.link": { state: "off", attributes: {} },
@@ -537,7 +577,7 @@ describe("Home Assistant custom card integration", () => {
     const ports = card.shadowRoot!.querySelectorAll(".port-cell");
     expect(ports[0].querySelector(".speed-led.known")?.getAttribute("style")).toContain("#38c172");
     expect(ports[1].querySelector(".speed-led.known")?.getAttribute("style")).toContain("#20d7dc");
-    expect(ports[1].querySelector(".port-values")?.textContent?.trim()).toBe("");
+    expect(ports[1].querySelector(".port-values")?.textContent).toContain("Speed: 2.5 Gbs");
     expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("speed: 2.5 Gbs");
     const legend = card.shadowRoot!.querySelector(".speed-legend")!;
     expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
@@ -749,14 +789,14 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     const ports = card.shadowRoot!.querySelectorAll(".port-cell");
     expect(ports[0].textContent).toContain("Router");
-    expect(ports[0].textContent).not.toContain("Speed:");
+    expect(ports[0].querySelector(".port-values")?.textContent).toContain("Speed:");
     expect(ports[0].textContent).toContain("RX: 2");
     expect(ports[0].textContent).toContain("TX: 3");
     expect(ports[0].textContent).toContain("RX pkt: 4");
     expect(ports[0].textContent).toContain("TX pkt: 5");
     expect(ports[0].textContent).toContain("PoE power: 6");
     expect(ports[0].textContent).toContain("VLAN: 7");
-    expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("1000");
+    expect(ports[1].querySelector(".port-values")?.textContent).toContain("Speed: 1000");
     expect(ports[1].querySelector(".port-values")?.textContent).toContain("RX: 2");
     expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("TX:");
     expect(ports[1].querySelector(".port-values")?.textContent).not.toContain("VLAN:");
@@ -789,7 +829,7 @@ describe("Home Assistant custom card integration", () => {
     document.body.append(card);
     await card.updateComplete;
     expect(card.shadowRoot!.querySelector(".port-cell svg")?.getAttribute("aria-label")).toContain(`speed: ${expected}`);
-    expect(card.shadowRoot!.querySelector(".port-values")?.textContent?.trim()).toBe("");
+    expect(card.shadowRoot!.querySelector(".port-values")?.textContent).toContain(`Speed: ${expected}`);
   });
 
   it("does not show per-port visibility controls in the editor", async () => {

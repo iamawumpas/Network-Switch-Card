@@ -1,3 +1,9 @@
+## 0.2.4
+
+- Reduced port sizes while keeping the LEDs unchanged.
+- Made switch chassis responsive, wrapping ports on narrower screens.
+- Moved live port statistics into a dialog opened by selecting a port, while keeping port names visible.
+
 ## 0.2.3
 
 - Add up to 48 ports at once in the visual editor.

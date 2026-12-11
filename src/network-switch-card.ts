@@ -59,7 +59,7 @@ export class NetworkSwitchCard extends LitElement {
 
     const managed = device.type === "managed_switch";
     return html`
-      <div class="device ${device.type}" style=${`left:${device.x ?? 20}px;top:${device.y ?? 20}px;width:${device.width ?? (managed ? 820 : 220)}px;${managed ? `min-height:${device.height ?? 100}px` : `height:${device.height ?? 100}px`}`}>
+      <div class="device ${device.type}" style=${`left:${device.x ?? 20}px;top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -200,26 +200,43 @@ export class NetworkSwitchCard extends LitElement {
     return html`
       <div class="port-cell">
         <div class="port-name">${portName}</div>
-        <svg class="port-socket" viewBox="0 0 80 60" role="img" aria-label=${label}>
-          <title>${label}</title>
-          <rect x="6" y="5" width="68" height="48" rx="4" class="socket-frame"></rect>
-          <path d="M17 12 h46 v26 h-8 v8 h-30 v-8 h-8 z" class="port-inner"></path>
-          <circle cx="13" cy="12" r="3" class=${`port-led ${led}`}></circle>
-          ${port ? svg`
-            <circle cx="67" cy="12" r="3" class=${`speed-led ${speed ? "known" : "unknown"}`}
-              style=${speed ? `--speed-color:${speed.color}` : ""}></circle>
-          ` : null}
-          ${poeState === "active" ? svg`
-            <path d="M42 14 L32 28 H39 L36 41 L49 25 H42 L46 14 Z" class=${`poe-symbol ${poeState}`}></path>
-          ` : null}
-          <text x="40" y="57" text-anchor="middle" class="port-number">${index + 1}</text>
-        </svg>
-        <div class="port-values">
-          ${fields.map(([label, entity]) => {
-            if (entity === undefined) return null;
-            return html`<div class="port-value"><span>${label}: </span>${this.entityValue(entity)}</div>`;
-          })}
-        </div>
+        <button class="port-button" type="button" aria-label=${`${label}. Show details`}
+          @click=${(event: Event) => (event.currentTarget as HTMLButtonElement).parentElement!.querySelector("dialog")!.showModal()}>
+          <svg class="port-socket" viewBox="0 0 80 60" role="img" aria-label=${label}>
+            <title>${label}</title>
+            <rect x="6" y="5" width="68" height="48" rx="4" class="socket-frame"></rect>
+            <path d="M17 12 h46 v26 h-8 v8 h-30 v-8 h-8 z" class="port-inner"></path>
+            <circle cx="13" cy="12" r="4" class=${`port-led ${led}`}></circle>
+            ${port ? svg`
+              <circle cx="67" cy="12" r="4" class=${`speed-led ${speed ? "known" : "unknown"}`}
+                style=${speed ? `--speed-color:${speed.color}` : ""}></circle>
+            ` : null}
+            ${poeState === "active" ? svg`
+              <path d="M42 14 L32 28 H39 L36 41 L49 25 H42 L46 14 Z" class=${`poe-symbol ${poeState}`}></path>
+            ` : null}
+          </svg>
+          <span class="port-number">${index + 1}</span>
+        </button>
+        <dialog class="port-dialog" aria-label=${`Port ${index + 1}${portName ? ` (${portName})` : ""} details`}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              (event.currentTarget as HTMLDialogElement).close();
+            }
+          }}>
+          <h3>Port ${index + 1}${portName ? ` (${portName})` : ""}</h3>
+          <div class="port-values">
+            <div class="port-value">Link: ${status}</div>
+            ${port ? html`<div class="port-value">Speed: ${status === "Disconnected" ? "Unavailable (link down)" : speedText}</div>` : null}
+            ${poeEntity ? html`<div class="port-value">PoE: ${poeState === "active" ? "Active" : poeState === "inactive" ? "Inactive" : this.entityValue(poeEntity)}</div>` : null}
+            ${fields.map(([fieldLabel, entity]) => {
+              if (entity === undefined) return null;
+              return html`<div class="port-value"><span>${fieldLabel}: </span>${this.entityValue(entity)}</div>`;
+            })}
+          </div>
+          <form method="dialog"><button type="submit">Close</button></form>
+        </dialog>
       </div>
     `;
   }
@@ -256,7 +273,7 @@ export class NetworkSwitchCard extends LitElement {
     h2 { margin: 0; padding: 16px 16px 8px; }
     .canvas { position: relative; overflow: auto; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { position: absolute; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
-    .managed_switch { max-width: 100%; min-height: 64px; border: 0; padding: 0; background: transparent; }
+    .managed_switch { right: 0; max-width: 618px; min-height: 64px; border: 0; padding: 0; background: transparent; }
     .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); overflow: hidden; }
     .switch-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
     .speed-legend { display: flex; justify-content: flex-end; align-content: flex-start; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; }
@@ -265,18 +282,23 @@ export class NetworkSwitchCard extends LitElement {
     .legend-notice { flex-basis: 100%; color: var(--secondary-text-color); text-align: right; }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .ports-scroll { overflow-x: auto; }
-    .ports-grid { display: grid; grid-template-columns: repeat(8, minmax(84px, 1fr)); gap: 12px 4px; padding: 8px; min-width: 704px; box-sizing: border-box; }
-    .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
-    .port-socket { display: block; width: 100%; max-width: 80px; height: auto; margin: auto; }
+    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(68px, 100%), 1fr)); gap: 12px 8px; padding: 8px; box-sizing: border-box; }
+    .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
+    .port-button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--primary-text-color, #fff); cursor: pointer; }
+    .port-socket { display: block; width: 60px; max-width: 100%; height: auto; overflow: visible; }
     .socket-frame { fill: #202428; stroke: #777; }
     .port-inner { fill: #080a0b; stroke: #555; }
     .port-led.connected { fill: var(--success-color, #43a047); }
     .port-led.disconnected { fill: var(--error-color, #db4437); }
     .port-led.unknown { fill: #8b9298; }
     .speed-led.known { fill: var(--speed-color); }
-    .speed-led.unknown { fill: none; stroke: #aaa; stroke-width: 1.5; }
+    .speed-led.unknown { fill: none; stroke: #aaa; stroke-width: 2; }
     .poe-symbol.active { fill: #fff; }
-    .port-number { fill: var(--primary-text-color, #fff); font-size: 9px; }
+    .port-number { font-size: 11px; }
+    .port-dialog { max-width: min(320px, 80vw); max-height: 80vh; border: 1px solid var(--divider-color, #777); border-radius: 8px; padding: 16px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #222); text-align: left; }
+    .port-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+    .port-dialog h3 { margin: 0 0 12px; }
+    .port-dialog form { margin-top: 16px; }
     .port-value { margin-top: 4px; }
     .uplink { display: block; margin-top: 6px; font-size: 12px; }
     .toggle { width: 100%; height: 100%; border: 0; border-radius: 6px; color: var(--text-primary-color, white); cursor: pointer; }
