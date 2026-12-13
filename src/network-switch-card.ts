@@ -31,6 +31,7 @@ interface ConnectionLine {
 }
 
 const CONNECTION_COLORS = ["#29b6f6", "#ffb300", "#ab47bc", "#26a69a"];
+const CONNECTION_EDGE_CLEARANCE = 10;
 
 @customElement("network-switch-card")
 export class NetworkSwitchCard extends LitElement {
@@ -184,10 +185,15 @@ export class NetworkSwitchCard extends LitElement {
       const startY = y(a.top + a.height / 2);
       const endX = x(b.left + b.width / 2);
       const endY = y(b.top + b.height / 2);
-      const sourceGap = x(sourceCell.getBoundingClientRect().right + 4 * Math.min(1, a.width / 60));
-      const targetGap = x(targetCell.getBoundingClientRect().right + 4 * Math.min(1, b.width / 60));
       const downward = targetIndex > sourceIndex;
       const sourceBox = (devices[sourceIndex].querySelector<HTMLElement>(".switch-chassis") ?? devices[sourceIndex]).getBoundingClientRect();
+      const targetBox = (devices[targetIndex].querySelector<HTMLElement>(".switch-chassis") ?? devices[targetIndex]).getBoundingClientRect();
+      const routeGap = (cell: HTMLElement, socket: DOMRect, box: DOMRect): number => {
+        const gap = cell.getBoundingClientRect().right + 4 * Math.min(1, socket.width / 60);
+        return x(gap > box.right - CONNECTION_EDGE_CLEARANCE ? Math.max(gap, box.right + CONNECTION_EDGE_CLEARANCE) : gap);
+      };
+      const sourceGap = routeGap(sourceCell, a, sourceBox);
+      const targetGap = routeGap(targetCell, b, targetBox);
       const nextDevice = devices[sourceIndex + (downward ? 1 : -1)];
       const nextBox = (nextDevice.querySelector<HTMLElement>(".switch-chassis") ?? nextDevice).getBoundingClientRect();
       const routes = gapRoutes.get(Math.min(sourceIndex, sourceIndex + (downward ? 1 : -1)))!;
@@ -248,7 +254,7 @@ export class NetworkSwitchCard extends LitElement {
     const managed = device.type === "managed_switch";
     const width = device.port_layout ? layoutWidth(device.port_layout) + 2 : undefined;
     return html`
-      <div class="device ${device.type}" data-device-id=${device.id} style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)};${width === undefined ? "" : `--layout-width:${width}px`}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
+      <div class="device ${device.type} ${managed && device.full_width_chassis ? "full-width-chassis" : ""}" data-device-id=${device.id} style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)};${width === undefined ? "" : `--layout-width:${width}px`}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -506,6 +512,7 @@ export class NetworkSwitchCard extends LitElement {
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .canvas-stacked { row-gap: 12px; }
     .canvas-stacked .device { grid-area: auto; }
+    .canvas-connected { padding-right: 20px; }
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
     .connection-line { stroke: var(--connection-color); stroke-width: 5; }
@@ -515,6 +522,7 @@ export class NetworkSwitchCard extends LitElement {
     .connection-lines circle { fill: var(--card-background-color, #fff); stroke: var(--connection-color); stroke-width: 2; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
+    .managed_switch.full-width-chassis { max-width: calc(180px * 10.857142857); }
     .switch-chassis { --chassis-inset: 12px; position: relative; display: flex; flex-direction: column; box-sizing: border-box; min-height: var(--switch-unit-height, 180px); border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
     .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
     .switch-heading-overlay { position: absolute; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
@@ -527,6 +535,7 @@ export class NetworkSwitchCard extends LitElement {
     .ports-scroll { overflow-x: auto; margin-block: auto; }
     .ports-scroll-heading { padding-top: var(--chassis-inset); }
     .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px; box-sizing: border-box; }
+    .full-width-chassis .ports-grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--port-cell-width), 100%), var(--port-cell-width))); }
     .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }
     .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }
     .layout-block-centered { grid-template-rows: auto auto; row-gap: 2px; align-self: center; }

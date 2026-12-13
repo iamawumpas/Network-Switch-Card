@@ -422,6 +422,13 @@ export class NetworkSwitchCardEditor extends LitElement {
           </label>
         </div>
         ${managed ? html`
+          <label class="checkbox">
+            <input type="checkbox" class="full-width-chassis" .checked=${device.full_width_chassis ?? false}
+              @change=${(event: Event) => this.updateDevice(index, {
+                full_width_chassis: (event.currentTarget as HTMLInputElement).checked
+              })} />
+            <span>Full width chassis (19-inch)</span>
+          </label>
           <div class="field-pair">
             <strong>Manually supported speeds</strong>
             <small>Select the supported rates for each port group. Choose the group for each port below.</small>

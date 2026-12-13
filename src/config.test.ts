@@ -43,6 +43,16 @@ describe("validateAndNormalizeConfig", () => {
     expect(result.devices?.[0].ports?.[0].poe_power_entity).toBe("sensor.core_port_1_poe");
   });
 
+  it("accepts Boolean full-width chassis settings and rejects other values", () => {
+    const config = (value: unknown) => ({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", full_width_chassis: value }]
+    });
+    expect(validateAndNormalizeConfig(config(true)).devices?.[0].full_width_chassis).toBe(true);
+    expect(validateAndNormalizeConfig(config(false)).devices?.[0].full_width_chassis).toBe(false);
+    expect(() => validateAndNormalizeConfig(config("true"))).toThrow("devices[0].full_width_chassis must be a Boolean");
+  });
+
   it("accepts incomplete and complete uplink selections", () => {
     const config = {
       type: "custom:network-switch-card",

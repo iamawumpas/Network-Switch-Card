@@ -621,6 +621,49 @@ describe("Home Assistant custom card integration", () => {
     expect(card.shadowRoot!.querySelector(".connection-lines")).toBeNull();
   });
 
+  it("routes edge ports outside the chassis while keeping interior routes close", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p", uplink: { device: "b", port: "q" } }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas-connected")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 10, y: 20, width: 340, height: 300 }));
+    const buttons = canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]");
+    const sockets = [...buttons].map((button) => button.querySelector<SVGElement>(".port-socket")!);
+    vi.spyOn(sockets[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 240, y: 40, width: 60, height: 40 }));
+    const targetSocket = vi.spyOn(sockets[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 130, y: 195, width: 60, height: 40 }));
+    vi.spyOn(buttons[0].closest<HTMLElement>(".port-cell")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 236, y: 20, width: 68, height: 80 }));
+    const targetCell = vi.spyOn(buttons[1].closest<HTMLElement>(".port-cell")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 126, y: 180, width: 68, height: 80 }));
+    vi.spyOn(buttons[0].closest<HTMLElement>(".switch-chassis")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 10, y: 20, width: 300, height: 80 }));
+    vi.spyOn(buttons[1].closest<HTMLElement>(".switch-chassis")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 10, y: 180, width: 300, height: 100 }));
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 260 40 H 310 V 120 H 188 V 195 H 150");
+
+    targetSocket.mockReturnValue(DOMRect.fromRect({ x: 240, y: 195, width: 60, height: 40 }));
+    targetCell.mockReturnValue(DOMRect.fromRect({ x: 236, y: 180, width: 68, height: 80 }));
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 260 40 H 310 V 120 H 310 V 195 H 260");
+  });
+
   it("uses separate lanes for connections turning in the same gap", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
@@ -821,6 +864,42 @@ describe("Home Assistant custom card integration", () => {
       expect(device.style.getPropertyValue("--port-count")).toBe(String(displayed));
       expect(device.querySelectorAll(".port-cell")).toHaveLength(displayed);
     }
+  });
+
+  it("enables full-width chassis per managed switch in the editor and card", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    const config: NetworkSwitchCardConfig = {
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch" },
+        { id: "b", name: "B", type: "managed_switch", port_layout: [
+          { type: "ethernet", rows: 1, columns: 8, numbering: "row", gap_before: 0 }
+        ] }
+      ]
+    };
+    document.body.append(editor);
+    editor.setConfig(config);
+    await editor.updateComplete;
+    const checkboxes = editor.shadowRoot!.querySelectorAll<HTMLInputElement>(".full-width-chassis");
+    expect([...checkboxes].map((checkbox) => checkbox.checked)).toEqual([false, false]);
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    checkboxes[1].click();
+    const updated = changed.mock.calls[0][0].detail.config as NetworkSwitchCardConfig;
+    expect(updated.devices?.map((device) => device.full_width_chassis)).toEqual([undefined, true]);
+    editor.setConfig(updated);
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelectorAll<HTMLInputElement>(".full-width-chassis")[1].checked).toBe(true);
+
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig(updated);
+    document.body.append(card);
+    await card.updateComplete;
+    const devices = card.shadowRoot!.querySelectorAll(".managed_switch");
+    expect(devices[0].classList.contains("full-width-chassis")).toBe(false);
+    expect(devices[1].classList.contains("full-width-chassis")).toBe(true);
+    checkboxes[1].click();
+    expect(changed.mock.calls[1][0].detail.config.devices[1].full_width_chassis).toBe(false);
   });
 
   it("renders grouped layouts in the requested order without losing unmapped ports", async () => {

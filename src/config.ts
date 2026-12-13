@@ -147,11 +147,11 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
     const speeds = optionalSupportedSpeeds(value, key, context);
     if (speeds !== undefined) device[key] = speeds;
   }
-  if (value.boolean_value !== undefined) {
-    if (typeof value.boolean_value !== "boolean") {
-      throw new ConfigError(`${context}.boolean_value must be a Boolean.`);
+  for (const key of ["boolean_value", "full_width_chassis"] as const) {
+    if (value[key] !== undefined && typeof value[key] !== "boolean") {
+      throw new ConfigError(`${context}.${key} must be a Boolean.`);
     }
-    device.boolean_value = value.boolean_value;
+    if (typeof value[key] === "boolean") device[key] = value[key];
   }
   if (value.action !== undefined) {
     if (value.action !== "toggle" && value.action !== "turn_on" && value.action !== "turn_off") {

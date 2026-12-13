@@ -1,3 +1,8 @@
+## 0.3.3
+
+- Added an optional 19-inch full-width chassis for managed switches, scaled to fit narrower cards.
+- Moved uplink connection lines clear of switch chassis edges when needed.
+
 ## 0.3.2
 
 - Made managed switch chassis heights consistent for one- and two-row layouts, expanding together when needed to fit their contents.

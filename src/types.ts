@@ -49,6 +49,7 @@ export interface NetworkDeviceConfig {
   uplink_entity?: string;
   main_supported_speeds_mbps?: number[];
   uplink_supported_speeds_mbps?: number[];
+  full_width_chassis?: boolean;
   ports?: NetworkPortConfig[];
   port_layout?: PortLayoutBlock[];
   boolean_value?: boolean;
