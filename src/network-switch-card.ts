@@ -440,6 +440,8 @@ export class NetworkSwitchCard extends LitElement {
     if (!this.config) return html``;
     const connections = switchConnections(this.config);
     const connected = connections.length > 0;
+    const devices = this.config.devices ?? [];
+    const stacked = connected || (devices.length > 1 && devices.some((device) => device.x === undefined && device.y === undefined));
     const endpointLabel = (deviceId: string, portId: string): string => {
       const device = this.config?.devices?.find((candidate) => candidate.id === deviceId);
       const index = device?.ports?.findIndex((port) => port.id === portId) ?? -1;
@@ -451,7 +453,7 @@ export class NetworkSwitchCard extends LitElement {
       <ha-card>
         ${this.config.title ? html`<h2>${this.config.title}</h2>` : null}
         ${this.actionError ? html`<p class="action-error" role="alert">${this.actionError}</p>` : null}
-        <div class="canvas ${connected ? "canvas-connected" : ""}" @scroll=${this.updateConnectionLines}>
+        <div class="canvas ${stacked ? "canvas-stacked" : ""} ${connected ? "canvas-connected" : ""}" @scroll=${this.updateConnectionLines}>
           ${connected ? svg`
             <svg class="connection-lines" aria-hidden="true">
               <defs>
@@ -475,7 +477,7 @@ export class NetworkSwitchCard extends LitElement {
           ${connected ? html`<ul class="visually-hidden" aria-label="Switch connections">
             ${connections.map(({ from, to }) => html`<li>${endpointLabel(from.device, from.port)} connected to ${endpointLabel(to.device, to.port)}</li>`)}
           </ul>` : null}
-          ${(this.config.devices ?? []).map((device) => this.renderDevice(device))}
+          ${devices.map((device) => this.renderDevice(device))}
         </div>
       </ha-card>
     `;
@@ -486,8 +488,8 @@ export class NetworkSwitchCard extends LitElement {
     h2 { margin: 0; padding: 16px 16px 8px; }
     .canvas { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
-    .canvas-connected { row-gap: 12px; }
-    .canvas-connected .device { grid-area: auto; }
+    .canvas-stacked { row-gap: 12px; }
+    .canvas-stacked .device { grid-area: auto; }
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
     .connection-line { stroke: var(--connection-color); stroke-width: 5; }

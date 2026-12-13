@@ -1,3 +1,8 @@
+## 0.3.1
+
+- Fixed unconnected devices overlapping by stacking them when positions are not configured.
+- Preserved manually positioned layouts when all devices have coordinates.
+
 ## 0.3.0
 
 - Added per-port uplink configuration to connect managed switches and display their connections.

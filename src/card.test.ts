@@ -66,6 +66,36 @@ describe("Home Assistant custom card integration", () => {
     expect(device.style.marginTop).toBe("40px");
   });
 
+  it("stacks unpositioned devices without an uplink and preserves manual layouts", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    const devices: NonNullable<NetworkSwitchCardConfig["devices"]> = [
+      { id: "a", name: "Daribow", type: "managed_switch", ports: [{ id: "p" }] },
+      { id: "b", name: "Konom", type: "managed_switch", ports: [{ id: "q" }] }
+    ];
+    card.setConfig({ type: "custom:network-switch-card", devices });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    expect(canvas.classList.contains("canvas-stacked")).toBe(true);
+    expect(canvas.classList.contains("canvas-connected")).toBe(false);
+    expect(canvas.querySelectorAll(".switch-chassis")).toHaveLength(2);
+    expect(canvas.querySelector(".connection-lines")).toBeNull();
+
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ ...devices[0], x: 40, y: 40 }, { ...devices[1], x: 420, y: 80 }]
+    });
+    await card.updateComplete;
+    expect(canvas.classList.contains("canvas-stacked")).toBe(false);
+
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ ...devices[0], x: 40, y: 40 }, devices[1]]
+    });
+    await card.updateComplete;
+    expect(canvas.classList.contains("canvas-stacked")).toBe(true);
+  });
+
   it("generates an unused device ID after another device is removed", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
