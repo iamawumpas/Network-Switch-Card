@@ -11,6 +11,7 @@ export interface PortLayoutBlock {
 export interface NetworkPortConfig {
   id: string;
   name?: string;
+  uplink?: { device?: string; port?: string };
   status_entity?: string;
   speed_entity?: string;
   speed_mbps?: number;
@@ -56,10 +57,15 @@ export interface NetworkDeviceConfig {
   action?: EntityAction;
 }
 
+export interface NetworkEndpoint {
+  device: string;
+  port: string;
+}
+
 export interface NetworkConnectionConfig {
   id: string;
-  from: { device: string; port: string };
-  to: { device: string; port: string };
+  from: NetworkEndpoint;
+  to: NetworkEndpoint;
 }
 
 export interface NetworkSwitchCardConfig {

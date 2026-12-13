@@ -3,6 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { validateAndNormalizeConfig } from "./config";
 import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
 import { layoutSlots, layoutWidth } from "./port-layout";
+import { switchConnections } from "./connections";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
@@ -17,11 +18,26 @@ interface HomeAssistant {
   formatEntityState?(state: EntityState): string;
 }
 
+interface ConnectionLine {
+  path: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  color: string;
+  maskWidth: number;
+  maskHeight: number;
+  occlusions: { x: number; y: number; width: number; height: number }[];
+}
+
+const CONNECTION_COLORS = ["#29b6f6", "#ffb300", "#ab47bc", "#26a69a"];
+
 @customElement("network-switch-card")
 export class NetworkSwitchCard extends LitElement {
   @property({ attribute: false }) public hass?: HomeAssistant;
   @state() private config?: NetworkSwitchCardConfig;
   @state() private actionError?: string;
+  @state() private connectionLines: ConnectionLine[] = [];
   private layoutObserver?: ResizeObserver;
 
   public connectedCallback(): void {
@@ -51,6 +67,9 @@ export class NetworkSwitchCard extends LitElement {
       element.classList.remove("switch-heading-overlay", "ports-scroll-heading", "speed-legend-overlay");
     });
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((element) => {
+      this.layoutObserver?.observe(element);
+    });
+    this.renderRoot.querySelectorAll<HTMLElement>(".canvas-connected, .canvas-connected .device, .canvas-connected .ports-scroll").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
     this.resizeLayouts();
@@ -100,6 +119,80 @@ export class NetworkSwitchCard extends LitElement {
         legend.classList.remove("speed-legend-overlay");
       }
     });
+    this.updateConnectionLines();
+  };
+
+  private updateConnectionLines = (): void => {
+    const canvas = this.renderRoot.querySelector<HTMLElement>(".canvas-connected");
+    const connections = this.config ? switchConnections(this.config) : [];
+    if (!canvas || !connections.length) {
+      if (this.connectionLines.length) this.connectionLines = [];
+      return;
+    }
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const devices = [...canvas.querySelectorAll<HTMLElement>(".device[data-device-id]")];
+    const findPort = (deviceId: string, portId: string): HTMLElement | undefined => {
+      const device = devices.find((candidate) => candidate.dataset.deviceId === deviceId);
+      return [...(device?.querySelectorAll<HTMLElement>(".port-button[data-port-id]") ?? [])]
+        .find((candidate) => candidate.dataset.portId === portId);
+    };
+    const gapRoutes = new Map<number, number[]>();
+    connections.forEach(({ from, to }, index) => {
+      const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === from.device);
+      const targetIndex = devices.findIndex((device) => device.dataset.deviceId === to.device);
+      if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+      const gap = Math.min(sourceIndex, sourceIndex + Math.sign(targetIndex - sourceIndex));
+      gapRoutes.set(gap, [...(gapRoutes.get(gap) ?? []), index]);
+    });
+    const lines: ConnectionLine[] = [];
+    for (const [index, { from, to }] of connections.entries()) {
+      const source = findPort(from.device, from.port);
+      const target = findPort(to.device, to.port);
+      if (!source || !target) continue;
+      const sourceSocket = source.querySelector<SVGElement>(".port-socket");
+      const targetSocket = target.querySelector<SVGElement>(".port-socket");
+      const sourceCell = source.closest<HTMLElement>(".port-cell");
+      const targetCell = target.closest<HTMLElement>(".port-cell");
+      const sourceDevice = source.closest<HTMLElement>(".device");
+      const targetDevice = target.closest<HTMLElement>(".device");
+      const sourceIndex = devices.findIndex((device) => device === sourceDevice);
+      const targetIndex = devices.findIndex((device) => device === targetDevice);
+      if (!sourceSocket || !targetSocket || !sourceCell || !targetCell || sourceIndex < 0 || targetIndex < 0) continue;
+      const a = sourceSocket.getBoundingClientRect();
+      const b = targetSocket.getBoundingClientRect();
+      if (!a.width || !a.height || !b.width || !b.height) continue;
+      const x = (value: number): number => value - canvasRect.left + canvas.scrollLeft - canvas.clientLeft;
+      const y = (value: number): number => value - canvasRect.top + canvas.scrollTop - canvas.clientTop;
+      const startX = x(a.left + a.width / 2);
+      const startY = y(a.top + a.height / 2);
+      const endX = x(b.left + b.width / 2);
+      const endY = y(b.top + b.height / 2);
+      const sourceGap = x(sourceCell.getBoundingClientRect().right + 4 * Math.min(1, a.width / 60));
+      const targetGap = x(targetCell.getBoundingClientRect().right + 4 * Math.min(1, b.width / 60));
+      const downward = targetIndex > sourceIndex;
+      const sourceBox = (devices[sourceIndex].querySelector<HTMLElement>(".switch-chassis") ?? devices[sourceIndex]).getBoundingClientRect();
+      const nextDevice = devices[sourceIndex + (downward ? 1 : -1)];
+      const nextBox = (nextDevice.querySelector<HTMLElement>(".switch-chassis") ?? nextDevice).getBoundingClientRect();
+      const routes = gapRoutes.get(Math.min(sourceIndex, sourceIndex + (downward ? 1 : -1)))!;
+      const gapTop = downward ? sourceBox.bottom : nextBox.bottom;
+      const gapBottom = downward ? nextBox.top : sourceBox.top;
+      const turnY = y(gapTop + (gapBottom - gapTop) * (routes.indexOf(index) + 1) / (routes.length + 1));
+      const occlusions = devices
+        .filter((device) => device.dataset.deviceId !== from.device && device.dataset.deviceId !== to.device)
+        .map((device) => {
+          const box = (device.querySelector<HTMLElement>(".switch-chassis") ?? device).getBoundingClientRect();
+          return { x: x(box.left), y: y(box.top), width: box.width, height: box.height };
+        });
+      lines.push({
+        startX, startY, endX, endY, occlusions,
+        path: `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
+        color: CONNECTION_COLORS[index % CONNECTION_COLORS.length],
+        maskWidth: canvas.scrollWidth,
+        maskHeight: canvas.scrollHeight
+      });
+    }
+    if (JSON.stringify(lines) !== JSON.stringify(this.connectionLines)) this.connectionLines = lines;
   };
 
   public setConfig(config: unknown): void {
@@ -139,7 +232,7 @@ export class NetworkSwitchCard extends LitElement {
     const managed = device.type === "managed_switch";
     const width = device.port_layout ? layoutWidth(device.port_layout) + 2 : undefined;
     return html`
-      <div class="device ${device.type}" style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)};${width === undefined ? "" : `--layout-width:${width}px`}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
+      <div class="device ${device.type}" data-device-id=${device.id} style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)};${width === undefined ? "" : `--layout-width:${width}px`}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -224,10 +317,9 @@ export class NetworkSwitchCard extends LitElement {
           <div class="switch-identity">
             <strong>${title}</strong>
             ${model ? html`<span class="device-kind">${model}</span>` : null}
-            ${device.uplink_entity ? html`<span class="uplink">Uplink: ${this.entityValue(device.uplink_entity)}</span>` : null}
           </div>
         </div>
-        <div class="ports-scroll" role="group" aria-label="Ports" data-layout-width=${blocks ? layoutWidth(blocks) : nothing}
+        <div class="ports-scroll" role="group" aria-label="Ports" @scroll=${this.updateConnectionLines} data-layout-width=${blocks ? layoutWidth(blocks) : nothing}
           data-legend-overlay=${hasTwoRows && blocks?.some((block) => block.rows === 1) && ports.length <= offset ? "" : nothing}>
           ${layout ? html`
             <div class="layout-blocks">
@@ -288,7 +380,7 @@ export class NetworkSwitchCard extends LitElement {
     return html`
       <div class="port-cell" style=${row === undefined || column === undefined ? "" : `grid-row:${row * 2 + 1} / span 2;grid-column:${column + 1}`}>
         <div class="port-name">${portName}</div>
-        <button class="port-button" type="button" aria-label=${`${label}. Show details`}
+        <button class="port-button" type="button" data-port-id=${port?.id ?? nothing} aria-label=${`${label}. Show details`}
           @click=${(event: Event) => (event.currentTarget as HTMLButtonElement).parentElement!.querySelector("dialog")!.showModal()}>
           <svg class="port-socket" viewBox="0 0 80 60" role="img" aria-label=${label}>
             <title>${label}</title>
@@ -346,12 +438,43 @@ export class NetworkSwitchCard extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.config) return html``;
+    const connections = switchConnections(this.config);
+    const connected = connections.length > 0;
+    const endpointLabel = (deviceId: string, portId: string): string => {
+      const device = this.config?.devices?.find((candidate) => candidate.id === deviceId);
+      const index = device?.ports?.findIndex((port) => port.id === portId) ?? -1;
+      const port = device?.ports?.[index];
+      return `${device?.name ?? deviceId}, port ${index + 1}${port?.name ? ` (${port.name})` : ""}`;
+    };
 
     return html`
       <ha-card>
         ${this.config.title ? html`<h2>${this.config.title}</h2>` : null}
         ${this.actionError ? html`<p class="action-error" role="alert">${this.actionError}</p>` : null}
-        <div class="canvas">
+        <div class="canvas ${connected ? "canvas-connected" : ""}" @scroll=${this.updateConnectionLines}>
+          ${connected ? svg`
+            <svg class="connection-lines" aria-hidden="true">
+              <defs>
+                ${this.connectionLines.map((line, index) => svg`
+                  <mask id=${`connection-mask-${index}`} maskUnits="userSpaceOnUse" x="0" y="0" width=${line.maskWidth} height=${line.maskHeight}>
+                    <rect width=${line.maskWidth} height=${line.maskHeight} fill="white"></rect>
+                    ${line.occlusions.map((box) => svg`<rect x=${box.x} y=${box.y} width=${box.width} height=${box.height} rx="6" fill="black"></rect>`)}
+                  </mask>
+                `)}
+              </defs>
+              ${this.connectionLines.map((line, index) => svg`
+                <g style=${`--connection-color:${line.color}`} mask=${`url(#connection-mask-${index})`}>
+                  <path class="connection-line" d=${line.path}></path>
+                  <path class="connection-traffic" d=${line.path}></path>
+                  <circle cx=${line.startX} cy=${line.startY} r="3"></circle>
+                  <circle cx=${line.endX} cy=${line.endY} r="3"></circle>
+                </g>
+              `)}
+            </svg>
+          ` : null}
+          ${connected ? html`<ul class="visually-hidden" aria-label="Switch connections">
+            ${connections.map(({ from, to }) => html`<li>${endpointLabel(from.device, from.port)} connected to ${endpointLabel(to.device, to.port)}</li>`)}
+          </ul>` : null}
           ${(this.config.devices ?? []).map((device) => this.renderDevice(device))}
         </div>
       </ha-card>
@@ -361,8 +484,18 @@ export class NetworkSwitchCard extends LitElement {
   static styles = css`
     :host { display: block; }
     h2 { margin: 0; padding: 16px 16px 8px; }
-    .canvas { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
+    .canvas { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
+    .canvas-connected { row-gap: 12px; }
+    .canvas-connected .device { grid-area: auto; }
+    .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+    .connection-lines path { fill: none; stroke-linecap: round; }
+    .connection-line { stroke: var(--connection-color); stroke-width: 5; }
+    .connection-traffic { stroke: #fff; stroke-width: 2; stroke-dasharray: 4 14; animation: traffic-flow 0.8s linear infinite; }
+    @keyframes traffic-flow { to { stroke-dashoffset: -18; } }
+    @media (prefers-reduced-motion: reduce) { .connection-traffic { animation: none; } }
+    .connection-lines circle { fill: var(--card-background-color, #fff); stroke: var(--connection-color); stroke-width: 2; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
     .switch-chassis { --chassis-inset: 12px; position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
     .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
@@ -399,7 +532,6 @@ export class NetworkSwitchCard extends LitElement {
     .port-dialog h3 { margin: 0 0 12px; }
     .port-dialog form { margin-top: 16px; }
     .port-value { margin-top: 4px; }
-    .uplink { display: block; margin-top: 6px; font-size: 12px; }
     .toggle { width: 100%; height: 100%; border: 0; border-radius: 6px; color: var(--text-primary-color, white); cursor: pointer; }
     .toggle.on { background: var(--success-color, #43a047); }
     .toggle.off { background: var(--error-color, #db4437); }

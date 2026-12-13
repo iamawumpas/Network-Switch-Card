@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.2.9
+Version: 0.3.0
 
 ## Current status
 
@@ -14,13 +14,13 @@ This is an early development scaffold, not a finished network topology card:
 - An optional device model shown alongside managed switch names.
 - Configuration validation reported through Home Assistant's card error UI.
 - Managed switch, generic device, and dumb-switch configuration types.
-- Configurable link, speed, PoE, VLAN, throughput, and uplink entities.
+- Configurable link, speed, PoE, VLAN, and throughput entities.
 
-The generic switch is not a model-specific drawing. Other device shapes are placeholders. Topology connections, automatic links, and the full visual editor are not implemented yet.
+The generic switch is not a model-specific drawing. Other device shapes are placeholders. Automatic link discovery and the full visual editor are not implemented yet.
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.2.9 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.0 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -40,6 +40,20 @@ The card fills its available section width and grows to fit its content. Legacy 
 
 In the visual editor, expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
+To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers and stacks the devices vertically. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically. Without connections, existing device positioning is unchanged.
+
+In YAML, an uplink uses the target device and port IDs:
+
+```yaml
+ports:
+  - id: port-1
+    uplink:
+      device: other-switch
+      port: port-3
+```
+
+Add both switches and their ports under `devices`. The optional existing `connections` list can also connect configured ports on different managed switches. Remove an uplink targeting a port or switch before deleting its target; connections in the `connections` list must be removed in YAML.
+
 After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and the gap before it. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
 
 For example, two groups of 2×4 Ethernet ports followed by two SFP ports can be configured as:
@@ -55,7 +69,7 @@ Place `port_layout` under the managed switch, alongside `ports`. Its first block
 
 Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
 
-Enter the switch name and optional model manually or map `name_entity` and `model_entity`. If an entity is unavailable or missing, its manual value is used instead. The optional card title remains above the switches.
+Enter the switch name and optional model manually or map `name_entity` and `model_entity`. If an entity is unavailable or missing, its manual value is used instead. The optional card title remains above the switches. The legacy `uplink_entity` setting is accepted but no longer displayed.
 
 Mapped throughput, packet counts, PoE power and VLAN data are shown in the port details; unmapped values are omitted. Throughput and packet counts can use separate RX and TX entities; `traffic_entity` remains available for a combined throughput sensor. These values come from existing entities and are not calculated by the card. The former `show_traffic`, `show_packets`, `show_poe` and `show_vlan` settings are accepted but no longer hide mapped entities.
 

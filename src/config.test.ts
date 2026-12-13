@@ -43,6 +43,36 @@ describe("validateAndNormalizeConfig", () => {
     expect(result.devices?.[0].ports?.[0].poe_power_entity).toBe("sensor.core_port_1_poe");
   });
 
+  it("accepts incomplete and complete uplink selections", () => {
+    const config = {
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: {} }, { id: "p2", uplink: { device: "b" } },
+          { id: "p3", uplink: { device: "b", port: "q" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ]
+    };
+    expect(validateAndNormalizeConfig(config)).toEqual(config);
+  });
+
+  it.each([
+    [{ port: "q" }, "requires a target device"],
+    [{ device: "a" }, "cannot target the same switch"],
+    [{ device: "missing" }, "unknown managed switch"],
+    [{ device: "b", port: "missing" }, "unknown port"],
+    [true, "must be an object"]
+  ])("rejects invalid uplink targets", (uplink, message) => {
+    expect(() => validateAndNormalizeConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p", uplink }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ]
+    })).toThrow(message);
+  });
+
   it("validates layout blocks and preserves their settings", () => {
     const port_layout = [
       { type: "ethernet", rows: 2, columns: 4, numbering: "row", gap_before: 0 },

@@ -59,10 +59,16 @@ export class NetworkSwitchCardEditor extends LitElement {
     this.updateConfig({ devices });
   }
 
+  private isUplinkTarget(deviceId: string, portId?: string): boolean {
+    return (this.config?.devices ?? []).some((device) =>
+      (device.ports ?? []).some((port) =>
+        port.uplink?.device === deviceId && (portId === undefined || port.uplink.port === portId)));
+  }
+
   private removeDevice(index: number): void {
     if (!this.config?.devices) return;
     const id = this.config.devices[index].id;
-    if (this.config.connections?.some((connection) => connection.from.device === id || connection.to.device === id)) return;
+    if (this.isUplinkTarget(id) || this.config.connections?.some((connection) => connection.from.device === id || connection.to.device === id)) return;
     if (this.addingPortsFor === id) this.addingPortsFor = undefined;
     this.updateConfig({ devices: this.config.devices.filter((_, deviceIndex) => deviceIndex !== index) });
   }
@@ -107,7 +113,7 @@ export class NetworkSwitchCardEditor extends LitElement {
     const device = this.config?.devices?.[deviceIndex];
     const port = device?.ports?.[portIndex];
     if (!device || !port) return;
-    if (this.config?.connections?.some((connection) =>
+    if (this.isUplinkTarget(device.id, port.id) || this.config?.connections?.some((connection) =>
       (connection.from.device === device.id && connection.from.port === port.id) ||
       (connection.to.device === device.id && connection.to.port === port.id)
     )) return;
@@ -226,10 +232,12 @@ export class NetworkSwitchCardEditor extends LitElement {
   }
 
   private renderPort(device: NetworkDeviceConfig, deviceIndex: number, port: NetworkPortConfig, portIndex: number): TemplateResult {
-    const connected = (this.config?.connections ?? []).some((connection) =>
+    const connected = this.isUplinkTarget(device.id, port.id) || (this.config?.connections ?? []).some((connection) =>
       (connection.from.device === device.id && connection.from.port === port.id) ||
       (connection.to.device === device.id && connection.to.port === port.id)
     );
+    const targets = (this.config?.devices ?? []).filter((candidate) => candidate.type === "managed_switch" && candidate.id !== device.id);
+    const target = targets.find((candidate) => candidate.id === port.uplink?.device);
     return html`
       <div class="port">
         <details class="port-details">
@@ -246,6 +254,43 @@ export class NetworkSwitchCardEditor extends LitElement {
                 }} />
               <small id=${`port-name-help-${deviceIndex}-${portIndex}`}>Maximum ${MAX_PORT_NAME_LENGTH} characters; omit domains and periods.</small>
             </label>
+
+            <label class="checkbox">
+              <input type="checkbox" class="uplink-enabled" .checked=${port.uplink !== undefined}
+                @change=${(event: Event) => this.updatePort(deviceIndex, portIndex, {
+                  uplink: (event.currentTarget as HTMLInputElement).checked ? {} : undefined
+                })} />
+              <span>Uplink port</span>
+            </label>
+            ${port.uplink ? html`
+              <div class="field-pair">
+                <div class="field-grid">
+                  <label><span>Target switch</span>
+                    <select class="uplink-target-device" @change=${(event: Event) => {
+                      const value = (event.currentTarget as HTMLSelectElement).value;
+                      this.updatePort(deviceIndex, portIndex, { uplink: value ? { device: value } : {} });
+                    }}>
+                      <option value="" .selected=${!port.uplink.device}>Select switch</option>
+                      ${targets.map((candidate) => html`<option value=${candidate.id} .selected=${candidate.id === port.uplink?.device}>${candidate.name}</option>`)}
+                    </select>
+                  </label>
+                  <label><span>Target port</span>
+                    <select class="uplink-target-port" ?disabled=${!target || !target.ports?.length} @change=${(event: Event) => {
+                      const value = (event.currentTarget as HTMLSelectElement).value;
+                      this.updatePort(deviceIndex, portIndex, { uplink: { device: target?.id, ...(value ? { port: value } : {}) } });
+                    }}>
+                      <option value="" .selected=${!port.uplink.port}>Select port</option>
+                      ${(target?.ports ?? []).map((candidate, index) => html`
+                        <option value=${candidate.id} .selected=${candidate.id === port.uplink?.port}>Port ${index + 1}${candidate.name ? ` - ${candidate.name}` : ""}</option>
+                      `)}
+                    </select>
+                  </label>
+                </div>
+                ${!targets.length ? html`<small>Add another managed switch to select a target.</small>` :
+                  target && !target.ports?.length ? html`<small>Add ports to the target switch before selecting a port.</small>` :
+                    !port.uplink.device || !port.uplink.port ? html`<small>Select a target switch and port to show the connection.</small>` : null}
+              </div>
+            ` : null}
 
             <div class="field-pair">
               <strong>Current link speed</strong>
@@ -304,18 +349,19 @@ export class NetworkSwitchCardEditor extends LitElement {
           </div>
         </details>
         <button type="button" class="remove-port" ?disabled=${connected}
-          title=${connected ? "Remove this port's connections in YAML before removing the port." : "Remove port"}
+          title=${connected ? "Remove connections to this port before removing it." : "Remove port"}
           aria-label=${`Remove port ${portIndex + 1}${port.name ? `: ${port.name}` : ""}`}
           @click=${() => this.removePort(deviceIndex, portIndex)}>Remove</button>
-        ${connected ? html`<small class="remove-help">Remove this port's connections in YAML before removing the port.</small>` : null}
+        ${connected ? html`<small class="remove-help">Remove connections to this port before removing it.</small>` : null}
       </div>
     `;
   }
 
   private renderDevice(device: NetworkDeviceConfig, index: number): TemplateResult {
-    const connected = (this.config?.connections ?? []).some((connection) =>
+    const connected = this.isUplinkTarget(device.id) || (this.config?.connections ?? []).some((connection) =>
       connection.from.device === device.id || connection.to.device === device.id
     );
+    const hasUplink = this.isUplinkTarget(device.id) || (device.ports ?? []).some((port) => port.uplink !== undefined);
     const managed = device.type === "managed_switch";
     return html`
       <section class="device-editor" aria-label=${device.name || `Device ${index + 1}`}>
@@ -324,7 +370,7 @@ export class NetworkSwitchCardEditor extends LitElement {
           <button type="button" class="remove" ?disabled=${connected}
             @click=${() => this.removeDevice(index)}>Remove</button>
         </div>
-        ${connected ? html`<small>Remove this device's connections in YAML before removing the device.</small>` : null}
+        ${connected ? html`<small>Remove this device's connections before removing the device.</small>` : null}
         <div class=${managed ? "field-pair" : "field-grid"}>
           ${managed ? html`<strong>Device name</strong><small>The entity overrides the manual name when available.</small>` : null}
           <div class=${managed ? "field-grid" : "field-contents"}>
@@ -370,15 +416,10 @@ export class NetworkSwitchCardEditor extends LitElement {
               type: (event.currentTarget as HTMLSelectElement).value as NetworkDeviceConfig["type"]
             })}>
               <option value="managed_switch" .selected=${device.type === "managed_switch"}>Managed switch</option>
-              <option value="generic" .selected=${device.type === "generic"}>Generic device</option>
-              <option value="dumb_switch" .selected=${device.type === "dumb_switch"}>Dumb switch</option>
+              <option value="generic" .selected=${device.type === "generic"} ?disabled=${device.type === "managed_switch" && hasUplink}>Generic device</option>
+              <option value="dumb_switch" .selected=${device.type === "dumb_switch"} ?disabled=${device.type === "managed_switch" && hasUplink}>Dumb switch</option>
             </select>
           </label>
-          ${managed ? html`
-            <network-switch-card-entity-input .hass=${this.hass} .label=${"Uplink entity"} .value=${device.uplink_entity ?? ""}
-              @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { uplink_entity: event.detail.value })}>
-            </network-switch-card-entity-input>
-          ` : null}
         </div>
         ${managed ? html`
           <div class="field-pair">

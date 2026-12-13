@@ -70,6 +70,13 @@ function optionalSupportedSpeeds(record: Record<string, unknown>, key: string, c
 function parsePort(value: unknown, context: string): NetworkPortConfig {
   if (!isRecord(value)) throw new ConfigError(`${context} must be an object.`);
   const port: NetworkPortConfig = { ...value, id: requireString(value, "id", context) };
+  if (value.uplink !== undefined) {
+    if (!isRecord(value.uplink)) throw new ConfigError(`${context}.uplink must be an object.`);
+    const device = optionalString(value.uplink, "device", `${context}.uplink`);
+    const targetPort = optionalString(value.uplink, "port", `${context}.uplink`);
+    if (targetPort && !device) throw new ConfigError(`${context}.uplink.port requires a target device.`);
+    port.uplink = { ...value.uplink, ...(device ? { device } : {}), ...(targetPort ? { port: targetPort } : {}) };
+  }
   for (const key of [
     "name",
     "status_entity",
@@ -238,6 +245,21 @@ export function validateAndNormalizeConfig(value: unknown): NetworkSwitchCardCon
         throw new ConfigError(`Duplicate port id "${port.id}" on device "${device.id}".`);
       }
       portIds.add(port.id);
+    }
+  }
+
+  for (const device of config.devices ?? []) {
+    for (const port of device.ports ?? []) {
+      if (!port.uplink) continue;
+      const context = `Uplink on port "${port.id}" of device "${device.id}"`;
+      if (device.type !== "managed_switch") throw new ConfigError(`${context} requires a managed switch.`);
+      if (!port.uplink.device) continue;
+      if (port.uplink.device === device.id) throw new ConfigError(`${context} cannot target the same switch.`);
+      const target = config.devices?.find((candidate) => candidate.id === port.uplink?.device);
+      if (!target || target.type !== "managed_switch") throw new ConfigError(`${context} references an unknown managed switch "${port.uplink.device}".`);
+      if (port.uplink.port && !target.ports?.some((candidate) => candidate.id === port.uplink?.port)) {
+        throw new ConfigError(`${context} references an unknown port "${port.uplink.port}" on device "${target.id}".`);
+      }
     }
   }
 

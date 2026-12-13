@@ -1,3 +1,9 @@
+## 0.3.0
+
+- Added per-port uplink configuration to connect managed switches and display their connections.
+- Stacked connected devices and added animated, right-angled connection lines between port centers.
+- Removed the unused switch-level uplink entity control and display while preserving existing configurations.
+
 ## 0.2.9
 
 - Aligned the switch name and model with the upper port row when space permits, making mixed-row layouts more compact.

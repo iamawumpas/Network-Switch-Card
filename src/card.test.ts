@@ -103,6 +103,26 @@ describe("Home Assistant custom card integration", () => {
     expect(changed.mock.calls[1][0].detail.config.devices[0].model).toBeUndefined();
   });
 
+  it("hides the legacy uplink entity while preserving it in editor changes", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", uplink_entity: "sensor.uplink" }]
+    });
+    await editor.updateComplete;
+    const inputs = editor.shadowRoot!.querySelectorAll<NetworkSwitchCardEntityInput>("network-switch-card-entity-input");
+    expect([...inputs].some((input) => input.label === "Uplink entity")).toBe(false);
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const name = editor.shadowRoot!.querySelector<HTMLInputElement>(".device-editor input")!;
+    name.value = "Renamed";
+    name.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[0][0].detail.config.devices[0]).toMatchObject({
+      name: "Renamed", uplink_entity: "sensor.uplink"
+    });
+  });
+
   it("shows a managed switch model with its name and preserves the existing fallback", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
@@ -422,6 +442,202 @@ describe("Home Assistant custom card integration", () => {
     expect(editor.shadowRoot?.querySelector<HTMLButtonElement>(".remove-port")?.disabled).toBe(true);
   });
 
+  it("configures and clears an uplink and protects its target", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q", name: "Server" }] }
+      ]
+    });
+    const changed = vi.fn((event: CustomEvent<{ config: NetworkSwitchCardConfig }>) => editor.setConfig(event.detail.config));
+    editor.addEventListener("config-changed", (event) => changed(event as CustomEvent<{ config: NetworkSwitchCardConfig }>));
+    await editor.updateComplete;
+    const checkbox = editor.shadowRoot!.querySelector<HTMLInputElement>(".uplink-enabled")!;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(changed.mock.calls.at(-1)?.[0].detail.config.devices?.[0].ports?.[0].uplink).toEqual({});
+    const target = editor.shadowRoot!.querySelector<HTMLSelectElement>(".uplink-target-device")!;
+    target.value = "b";
+    target.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    const port = editor.shadowRoot!.querySelector<HTMLSelectElement>(".uplink-target-port")!;
+    expect(port.textContent).toContain("Port 1 - Server");
+    port.value = "q";
+    port.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(changed.mock.calls.at(-1)?.[0].detail.config.devices?.[0].ports?.[0].uplink)
+      .toEqual({ device: "b", port: "q" });
+    const devices = editor.shadowRoot!.querySelectorAll(".device-editor");
+    expect(devices[1].querySelector<HTMLButtonElement>(".remove")?.disabled).toBe(true);
+    expect(devices[1].querySelector<HTMLButtonElement>(".remove-port")?.disabled).toBe(true);
+    for (const device of devices) {
+      expect(device.querySelector<HTMLOptionElement>('option[value="generic"]')?.disabled).toBe(true);
+    }
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(changed.mock.calls.at(-1)?.[0].detail.config.devices?.[0].ports?.[0].uplink).toBeUndefined();
+    expect(editor.shadowRoot!.querySelectorAll(".device-editor")[1].querySelector<HTMLButtonElement>(".remove-port")?.disabled).toBe(false);
+  });
+
+  it("draws one responsive connection for reciprocal uplinks", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p", uplink: { device: "b", port: "q" } }] },
+        { id: "middle", name: "Middle", type: "generic" },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q", uplink: { device: "a", port: "p" } }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas-connected")!;
+    const buttons = canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 10, y: 20, width: 400, height: 300 }));
+    const sockets = [...buttons].map((button) => button.querySelector<SVGElement>(".port-socket")!);
+    vi.spyOn(sockets[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 30, y: 40, width: 60, height: 40 }));
+    vi.spyOn(sockets[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 130, y: 195, width: 60, height: 40 }));
+    vi.spyOn(buttons[0].closest<HTMLElement>(".port-cell")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 26, y: 20, width: 68, height: 80 }));
+    const targetCell = buttons[1].closest<HTMLElement>(".port-cell")!;
+    vi.spyOn(targetCell, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 126, y: 180, width: 68, height: 80 }));
+    vi.spyOn(buttons[0].closest<HTMLElement>(".switch-chassis")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 10, y: 20, width: 300, height: 80 }));
+    vi.spyOn(buttons[1].closest<HTMLElement>(".switch-chassis")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 10, y: 180, width: 300, height: 100 }));
+    vi.spyOn(canvas.querySelector<HTMLElement>('[data-device-id="middle"]')!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 100, y: 120, width: 200, height: 40 }));
+    notify!([], {} as ResizeObserver);
+    await card.updateComplete;
+    const paths = canvas.querySelectorAll(".connection-line");
+    expect(paths).toHaveLength(1);
+    expect(paths[0].getAttribute("d")).toBe("M 50 40 H 88 V 90 H 188 V 195 H 150");
+    expect(canvas.querySelector(".connection-traffic")?.getAttribute("d")).toBe(paths[0].getAttribute("d"));
+    const mask = canvas.querySelector('mask rect[fill="black"]')!;
+    expect([mask.getAttribute("x"), mask.getAttribute("y"), mask.getAttribute("width"), mask.getAttribute("height")])
+      .toEqual(["90", "100", "200", "40"]);
+    expect(canvas.querySelector(".connection-lines g")?.getAttribute("mask")).toBe("url(#connection-mask-0)");
+    expect(canvas.querySelector(".visually-hidden")?.textContent).toContain("A, port 1 connected to B, port 1");
+    vi.mocked(sockets[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 180, y: 195, width: 60, height: 40 }));
+    vi.mocked(targetCell.getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 176, y: 180, width: 68, height: 80 }));
+    notify!([], {} as ResizeObserver);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 50 40 H 88 V 90 H 238 V 195 H 200");
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "middle", name: "Middle", type: "generic" },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q", uplink: { device: "a", port: "p" } }] }
+      ]
+    });
+    await card.updateComplete;
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 200 195 H 238 V 150 H 88 V 40 H 50");
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p", uplink: { device: "b" } }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ]
+    });
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelector(".canvas-connected")).toBeNull();
+    expect(card.shadowRoot!.querySelector(".connection-lines")).toBeNull();
+  });
+
+  it("uses separate lanes for connections turning in the same gap", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", uplink: { device: "b", port: "q2" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q1" }, { id: "q2" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const root = card.shadowRoot!;
+    const chassis = root.querySelectorAll<HTMLElement>(".switch-chassis");
+    vi.spyOn(chassis[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 100 }));
+    vi.spyOn(chassis[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 160, width: 300, height: 100 }));
+    root.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const box = DOMRect.fromRect({ x: 20 + index % 2 * 80, y: index < 2 ? 40 : 200, width: 60, height: 40 });
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(box);
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(box);
+    });
+    notify!([], {} as ResizeObserver);
+    await card.updateComplete;
+    const paths = [...root.querySelectorAll(".connection-line")].map((path) => path.getAttribute("d"));
+    expect(paths[0]).toContain(" V 120 ");
+    expect(paths[1]).toContain(" V 140 ");
+  });
+
+  it("renders existing YAML connections between managed ports", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ],
+      connections: [{ id: "c", from: { device: "a", port: "p" }, to: { device: "b", port: "q" } }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector(".canvas-connected")!;
+    expect(canvas.querySelector(".visually-hidden")?.textContent).toContain("A, port 1 connected to B, port 1");
+    expect(canvas.querySelector(".connection-lines")).not.toBeNull();
+
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] }
+      ],
+      connections: [{ id: "c", from: { device: "a", port: "p" }, to: { device: "b", port: "q" } }]
+    });
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector<HTMLOptionElement>('option[value="generic"]')?.disabled).toBe(false);
+  });
+
+  it("does not stack a switch for a same-device YAML connection", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }, { id: "q" }] }],
+      connections: [{ id: "c", from: { device: "a", port: "p" }, to: { device: "a", port: "q" } }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelector(".canvas-connected")).toBeNull();
+    expect(card.shadowRoot!.querySelector(".connection-lines")).toBeNull();
+  });
+
   it("draws eight ports with each port's details inside the switch chassis", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
@@ -458,7 +674,7 @@ describe("Home Assistant custom card integration", () => {
     expect(ports[2].querySelector(".port-name")?.textContent).toBe("");
     expect(ports[0].querySelector(".port-status")).toBeNull();
     expect(ports[0].textContent).toContain("Unavailable");
-    expect(chassis.textContent).toContain("Uplink: Port 8");
+    expect(chassis.textContent).not.toContain("Uplink: Port 8");
     expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("Unknown");
     expect(ports[1].textContent).toContain("10");
     expect(ports[1].textContent).toContain("5 Mbit/s");
