@@ -47,7 +47,9 @@ export class NetworkSwitchCard extends LitElement {
 
   private observeLayouts(): void {
     this.layoutObserver?.disconnect();
-    this.renderRoot.querySelectorAll(".speed-legend-overlay").forEach((legend) => legend.classList.remove("speed-legend-overlay"));
+    this.renderRoot.querySelectorAll(".switch-heading-overlay, .ports-scroll-heading, .speed-legend-overlay").forEach((element) => {
+      element.classList.remove("switch-heading-overlay", "ports-scroll-heading", "speed-legend-overlay");
+    });
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
@@ -58,26 +60,43 @@ export class NetworkSwitchCard extends LitElement {
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((viewport) => {
       const width = Number(viewport.dataset.layoutWidth);
       const layout = viewport.querySelector<HTMLElement>(".layout-blocks");
+      const heading = viewport.parentElement?.querySelector<HTMLElement>(".switch-heading");
+      const legend = viewport.parentElement?.querySelector<HTMLElement>(".speed-legend");
+      heading?.classList.remove("switch-heading-overlay");
+      viewport.classList.remove("ports-scroll-heading");
+      legend?.classList.remove("speed-legend-overlay");
       if (!layout || !width || !viewport.clientWidth) return;
       const scale = Math.min(1, viewport.clientWidth / width);
       layout.style.setProperty("--layout-zoom", String(scale));
       layout.style.setProperty("--dialog-zoom", String(1 / scale));
 
-      const legend = viewport.parentElement?.querySelector<HTMLElement>(".speed-legend");
-      if (!legend) return;
-      legend.classList.remove("speed-legend-overlay");
-      if (!viewport.hasAttribute("data-legend-overlay") || !legend.querySelector(".legend-item")) return;
+      if (!viewport.hasAttribute("data-legend-overlay")) return;
+      const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const overlapsPort = (rect: DOMRect): boolean =>
+        [...viewport.querySelectorAll<HTMLElement>(".port-cell")].some((port) => overlaps(rect, port.getBoundingClientRect()));
+
+      if (heading) {
+        heading.classList.add("switch-heading-overlay");
+        viewport.classList.add("ports-scroll-heading");
+        const area = viewport.getBoundingClientRect();
+        const title = heading.getBoundingClientRect();
+        if (title.left < area.left - 0.5 || title.right > area.right + 0.5 || title.bottom > area.bottom + 0.5 ||
+            heading.scrollWidth > heading.clientWidth || overlapsPort(title)) {
+          heading.classList.remove("switch-heading-overlay");
+          viewport.classList.remove("ports-scroll-heading");
+        }
+      }
+
+      if (!legend?.querySelector(".legend-item")) return;
 
       // Use the space beside the lower row only when the unscaled key fits without covering ports.
       legend.classList.add("speed-legend-overlay");
       const area = viewport.getBoundingClientRect();
       const key = legend.getBoundingClientRect();
-      const overlapsPort = [...viewport.querySelectorAll<HTMLElement>(".port-cell")].some((port) => {
-        const rect = port.getBoundingClientRect();
-        return key.left < rect.right && key.right > rect.left && key.top < rect.bottom && key.bottom > rect.top;
-      });
       if (key.top < area.top - 0.5 || key.bottom > area.bottom + 0.5 || key.left < area.left - 0.5 || key.right > area.right + 0.5 ||
-          legend.scrollWidth > legend.clientWidth || overlapsPort) {
+          legend.scrollWidth > legend.clientWidth || overlapsPort(key) ||
+          (heading?.classList.contains("switch-heading-overlay") && overlaps(key, heading.getBoundingClientRect()))) {
         legend.classList.remove("speed-legend-overlay");
       }
     });
@@ -347,6 +366,7 @@ export class NetworkSwitchCard extends LitElement {
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
     .switch-chassis { --chassis-inset: 12px; position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
     .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
+    .switch-heading-overlay { position: absolute; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .speed-legend { display: flex; justify-content: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 3px 8px; font-size: 9px; line-height: 1.2; }
     .speed-legend-overlay { position: absolute; bottom: var(--chassis-inset); left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -354,6 +374,7 @@ export class NetworkSwitchCard extends LitElement {
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .switch-identity .device-kind { display: inline; margin: 0 0 0 8px; }
     .ports-scroll { overflow-x: auto; }
+    .ports-scroll-heading { padding-top: var(--chassis-inset); }
     .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px; box-sizing: border-box; }
     .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }
     .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }

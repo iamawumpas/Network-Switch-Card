@@ -643,6 +643,44 @@ describe("Home Assistant custom card integration", () => {
     expect(legend.classList.contains("speed-legend-overlay")).toBe(false);
   });
 
+  it("places the switch heading beside the upper row only when it does not cover ports", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch",
+        port_layout: [
+          { type: "ethernet", rows: 1, columns: 1, numbering: "row", gap_before: 0 },
+          { type: "sfp", rows: 2, columns: 1, numbering: "row", gap_before: 16 }
+        ]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const viewport = card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!;
+    const heading = card.shadowRoot!.querySelector<HTMLElement>(".switch-heading")!;
+    const ports = viewport.querySelectorAll<HTMLElement>(".port-cell");
+    Object.defineProperty(viewport, "clientWidth", { value: 320 });
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 100 }));
+    vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 150, height: 30 }));
+    vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 40, width: 68, height: 50 }));
+    vi.spyOn(ports[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 12, width: 68, height: 40 }));
+    notify!([], {} as ResizeObserver);
+    expect(heading.classList.contains("switch-heading-overlay")).toBe(true);
+    expect(viewport.classList.contains("ports-scroll-heading")).toBe(true);
+
+    vi.mocked(ports[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 12, width: 68, height: 40 }));
+    notify!([], {} as ResizeObserver);
+    expect(heading.classList.contains("switch-heading-overlay")).toBe(false);
+    expect(viewport.classList.contains("ports-scroll-heading")).toBe(false);
+  });
+
   it("scales custom layouts as their available width changes and cleans up the observer", async () => {
     let notify: ResizeObserverCallback | undefined;
     const observe = vi.fn();

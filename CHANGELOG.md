@@ -1,3 +1,7 @@
+## 0.2.9
+
+- Aligned the switch name and model with the upper port row when space permits, making mixed-row layouts more compact.
+
 ## 0.2.8
 
 - Balanced the switch chassis padding while keeping the speed key aligned with the lower port row when space permits.
