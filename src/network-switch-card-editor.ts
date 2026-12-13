@@ -359,22 +359,12 @@ export class NetworkSwitchCardEditor extends LitElement {
       <div class="editor">
         <section class="section">
           <strong>Card settings</strong>
-          <small>Set the optional title and dashboard canvas size.</small>
+          <small>Set the optional title. The card fits the available section width.</small>
           <div class="field-grid">
             <label>
               <span>Title</span>
               <input .value=${config.title ?? ""}
                 @input=${(event: Event) => this.updateConfig({ title: this.textValue(event) || undefined })} />
-            </label>
-            <label>
-              <span>Width</span>
-              <input type="number" min="1" .value=${String(config.width ?? "")}
-                @input=${(event: Event) => this.updateConfig({ width: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })} />
-            </label>
-            <label>
-              <span>Height</span>
-              <input type="number" min="1" .value=${String(config.height ?? 360)}
-                @input=${(event: Event) => this.updateConfig({ height: this.textValue(event) === "" ? undefined : Number(this.textValue(event)) })} />
             </label>
           </div>
         </section>

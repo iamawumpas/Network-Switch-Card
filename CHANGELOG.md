@@ -1,3 +1,8 @@
+## 0.2.5
+
+- Made the card fill its available section width and grow to fit its contents, removing the manual card width and height controls.
+- Allowed switch chassis to expand for more ports when space is available, while wrapping ports on narrower screens.
+
 ## 0.2.4
 
 - Reduced port sizes while keeping the LEDs unchanged.

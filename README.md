@@ -10,7 +10,7 @@ This is an early development scaffold, not a finished network topology card:
 
 - A generic managed switch with SVG ports and live port details.
 - A LitElement-based custom card entrypoint.
-- A Lovelace visual editor for title, dimensions, devices, and managed-switch ports.
+- A Lovelace visual editor for the title, devices, and managed-switch ports.
 - An optional device model shown beneath each device name.
 - Configuration validation reported through Home Assistant's card error UI.
 - Managed switch, generic device, and dumb-switch configuration types.
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.2.4 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.2.5 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -36,7 +36,7 @@ The build produces `dist/network-switch-card.js`, which can be installed using t
 
 ## Managed switches
 
-The card draws at least eight ports; additional configured ports appear on additional rows. Ports occupy slots in the order they are listed in the editor or YAML. Port names are optional and blank by default; configured names appear above their sockets. Select a port to open its live details; close the dialog with its Close button or Escape. The switch chassis fits the available width regardless of the configured device width, and ports wrap into more rows on narrow screens. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
+The card fills its available section width and grows to fit its content. Legacy card-level `width` and `height` values are accepted but ignored. The card draws at least eight ports in the order they are listed in the editor or YAML. The switch chassis expands to fit the ports in one row when the available card width permits; otherwise, ports wrap into more rows. Port names are optional and blank by default; configured names appear above their sockets. Select a port to open its live details; close the dialog with its Close button or Escape. The managed switch's configured device width does not constrain its chassis. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
 
 In the visual editor, expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
@@ -61,7 +61,6 @@ Accessible port speed labels scale recognized bit-rate units using multiples of 
 ```yaml
 type: custom:network-switch-card
 title: Network
-height: 360
 devices:
   - id: core
     name: Core Switch
@@ -70,7 +69,6 @@ devices:
     name_entity: sensor.core_switch_name
     x: 40
     y: 40
-    width: 320
     height: 100
     main_supported_speeds_mbps: [10, 100, 1000]
     uplink_supported_speeds_mbps: [1000, 10000]

@@ -33,6 +33,38 @@ describe("Home Assistant custom card integration", () => {
     expect(config.title).toBe("Original");
   });
 
+  it("hides legacy card dimensions while preserving them in editor changes", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({ type: "custom:network-switch-card", title: "Original", width: 1200, height: 360 });
+    await editor.updateComplete;
+    const settings = editor.shadowRoot!.querySelector(".section")!;
+    expect([...settings.querySelectorAll("label span")].map((label) => label.textContent?.trim())).toEqual(["Title"]);
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const input = settings.querySelector<HTMLInputElement>("input")!;
+    input.value = "Updated";
+    input.dispatchEvent(new Event("input"));
+    expect(changed.mock.calls[0][0].detail.config).toMatchObject({ title: "Updated", width: 1200, height: 360 });
+    expect(NetworkSwitchCard.getStubConfig()).not.toHaveProperty("height");
+  });
+
+  it("ignores legacy canvas dimensions and keeps device positions", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", width: 1200, height: 360,
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", x: 30, y: 40 }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    const device = canvas.querySelector<HTMLElement>(".device")!;
+    expect(canvas.style.width).toBe("");
+    expect(canvas.style.minHeight).toBe("");
+    expect(device.style.marginLeft).toBe("30px");
+    expect(device.style.marginTop).toBe("40px");
+  });
+
   it("generates an unused device ID after another device is removed", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
@@ -492,6 +524,23 @@ describe("Home Assistant custom card integration", () => {
     expect(card.shadowRoot!.querySelectorAll(".port-cell")).toHaveLength(9);
     expect(card.shadowRoot!.querySelector(".port-led.unknown")).not.toBeNull();
     expect(card.shadowRoot!.querySelector(".port-socket")?.getAttribute("aria-label")).toContain("Unknown (negotiating)");
+  });
+
+  it("sizes the chassis for the number of displayed ports", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    document.body.append(card);
+    for (const [configured, displayed] of [[2, 8], [10, 10], [16, 16]]) {
+      card.setConfig({
+        type: "custom:network-switch-card", width: 1200, devices: [{
+          id: "s", name: "Switch", type: "managed_switch",
+          ports: Array.from({ length: configured }, (_, index) => ({ id: `p${index}` }))
+        }]
+      });
+      await card.updateComplete;
+      const device = card.shadowRoot!.querySelector<HTMLElement>(".managed_switch")!;
+      expect(device.style.getPropertyValue("--port-count")).toBe(String(displayed));
+      expect(device.querySelectorAll(".port-cell")).toHaveLength(displayed);
+    }
   });
 
   it("places names above ports and updates link and PoE indicators", async () => {

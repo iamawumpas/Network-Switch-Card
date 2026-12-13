@@ -39,7 +39,6 @@ export class NetworkSwitchCard extends LitElement {
     return {
       type: "custom:network-switch-card",
       title: "Network",
-      height: 360,
       devices: []
     };
   }
@@ -59,7 +58,7 @@ export class NetworkSwitchCard extends LitElement {
 
     const managed = device.type === "managed_switch";
     return html`
-      <div class="device ${device.type}" style=${`left:${device.x ?? 20}px;top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
+      <div class="device ${device.type}" style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -261,7 +260,7 @@ export class NetworkSwitchCard extends LitElement {
       <ha-card>
         ${this.config.title ? html`<h2>${this.config.title}</h2>` : null}
         ${this.actionError ? html`<p class="action-error" role="alert">${this.actionError}</p>` : null}
-        <div class="canvas" style=${`min-height:${this.config.height ?? 360}px;width:${this.config.width ? `${this.config.width}px` : "100%"}`}>
+        <div class="canvas">
           ${(this.config.devices ?? []).map((device) => this.renderDevice(device))}
         </div>
       </ha-card>
@@ -271,9 +270,9 @@ export class NetworkSwitchCard extends LitElement {
   static styles = css`
     :host { display: block; }
     h2 { margin: 0; padding: 16px 16px 8px; }
-    .canvas { position: relative; overflow: auto; background: var(--ha-card-background, var(--card-background-color, transparent)); }
-    .device { position: absolute; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
-    .managed_switch { right: 0; max-width: 618px; min-height: 64px; border: 0; padding: 0; background: transparent; }
+    .canvas { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
+    .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
+    .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px); min-height: 64px; border: 0; padding: 0; background: transparent; }
     .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); overflow: hidden; }
     .switch-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
     .speed-legend { display: flex; justify-content: flex-end; align-content: flex-start; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; }
@@ -282,7 +281,7 @@ export class NetworkSwitchCard extends LitElement {
     .legend-notice { flex-basis: 100%; color: var(--secondary-text-color); text-align: right; }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .ports-scroll { overflow-x: auto; }
-    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(68px, 100%), 1fr)); gap: 12px 8px; padding: 8px; box-sizing: border-box; }
+    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 12px var(--port-gap); padding: 8px; box-sizing: border-box; }
     .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
     .port-button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--primary-text-color, #fff); cursor: pointer; }
     .port-socket { display: block; width: 60px; max-width: 100%; height: auto; overflow: visible; }
