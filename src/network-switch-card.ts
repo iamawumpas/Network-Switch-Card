@@ -3,7 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { validateAndNormalizeConfig } from "./config";
 import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
 import { layoutSlots, layoutWidth } from "./port-layout";
-import { bondConnections, bondForPort, switchBonds, switchConnections, type BondGroup } from "./connections";
+import { bondConnections, bondForPort, externalBondGroups, switchBonds, switchConnections, type BondGroup } from "./connections";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
@@ -38,9 +38,28 @@ interface BondLine {
   y: number;
 }
 
-const CONNECTION_COLORS = ["#29b6f6", "#ffb300", "#ab47bc", "#26a69a"];
+interface ExternalBondLine {
+  path: string;
+  color: string;
+  maskWidth: number;
+  maskHeight: number;
+  occlusions: { x: number; y: number; width: number; height: number }[];
+}
+
+const CONNECTION_COLORS = [
+  "#29b6f6", "#ffb300", "#ab47bc", "#26a69a",
+  "#e91e63", "#8bc34a", "#ff7043", "#5c6bc0",
+  "#fdd835", "#ec407a", "#66bb6a", "#7986cb",
+  "#f57c00", "#00bcd4", "#f06292", "#9e9d24"
+];
 const CONNECTION_EDGE_CLEARANCE = 10;
 const CONNECTION_LANE_GAP = 12;
+
+function connectionColor(index: number): string {
+  if (index < CONNECTION_COLORS.length) return CONNECTION_COLORS[index];
+  const hue = ((index - CONNECTION_COLORS.length) * 137.508 + 17) % 360;
+  return `hsl(${hue.toFixed(3)} 80% 45%)`;
+}
 
 @customElement("network-switch-card")
 export class NetworkSwitchCard extends LitElement {
@@ -49,6 +68,7 @@ export class NetworkSwitchCard extends LitElement {
   @state() private actionError?: string;
   @state() private connectionLines: ConnectionLine[] = [];
   @state() private bondLines: BondLine[] = [];
+  @state() private externalBondLines: ExternalBondLine[] = [];
   private layoutObserver?: ResizeObserver;
   private layoutFrame?: number;
 
@@ -156,6 +176,7 @@ export class NetworkSwitchCard extends LitElement {
     if (!canvas || (!connections.length && !bonds.length)) {
       if (this.connectionLines.length) this.connectionLines = [];
       if (this.bondLines.length) this.bondLines = [];
+      if (this.externalBondLines.length) this.externalBondLines = [];
       return;
     }
 
@@ -181,6 +202,18 @@ export class NetworkSwitchCard extends LitElement {
         }
       }
     }
+    const componentColors = new Map<number, string>();
+    let nextColor = 0;
+    for (const bond of bonds) {
+      const component = colorIndexes.get(bond)!;
+      if (!componentColors.has(component)) componentColors.set(component, connectionColor(nextColor++));
+    }
+    const independentColors = new Map<number, string>();
+    connections.forEach(({ from, to }, index) => {
+      if (!bondForPort(bonds, from) && !bondForPort(bonds, to)) {
+        independentColors.set(index, connectionColor(nextColor++));
+      }
+    });
     const geometry = new Map<BondGroup, BondLine>();
     for (const bond of bonds) {
       const points = bond.ports.flatMap((port) => {
@@ -193,16 +226,22 @@ export class NetworkSwitchCard extends LitElement {
       geometry.set(bond, {
         x: centerX, y: centerY, points,
         path: points.map((point) => `M ${point.x} ${point.y} V ${centerY} H ${centerX}`).join(" "),
-        color: CONNECTION_COLORS[colorIndexes.get(bond)! % CONNECTION_COLORS.length]
+        color: componentColors.get(colorIndexes.get(bond)!)!
       });
     }
     const bondLines = [...geometry.values()];
     if (JSON.stringify(bondLines) !== JSON.stringify(this.bondLines)) this.bondLines = bondLines;
-    if (!connections.length) {
-      if (this.connectionLines.length) this.connectionLines = [];
-      return;
+    const externalBonds = externalBondGroups(bonds, connections);
+    const externalByDevice = new Map<number, BondGroup[]>();
+    for (const bond of externalBonds) {
+      const deviceIndex = devices.findIndex((device) => device.dataset.deviceId === bond.device);
+      if (deviceIndex < 0 || !geometry.has(bond)) continue;
+      externalByDevice.set(deviceIndex, [...(externalByDevice.get(deviceIndex) ?? []), bond]);
     }
-    const gapRoutes = new Map<number, { index: number; side: "source" | "target"; deviceIndex: number }[]>();
+    for (const groups of externalByDevice.values()) {
+      groups.sort((a, b) => geometry.get(a)!.x - geometry.get(b)!.x);
+    }
+    const gapRoutes = new Map<number, { index: number; side: "source" | "target" | "external"; deviceIndex: number }[]>();
     connections.forEach(({ from, to }, index) => {
       const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === from.device);
       const targetIndex = devices.findIndex((device) => device.dataset.deviceId === to.device);
@@ -214,9 +253,26 @@ export class NetworkSwitchCard extends LitElement {
         gapRoutes.set(targetGap, [...(gapRoutes.get(targetGap) ?? []), { index, side: "target", deviceIndex: targetIndex }]);
       }
     });
+    if (canvas.classList.contains("canvas-stacked")) {
+      for (const [deviceIndex, groups] of externalByDevice) {
+        if (deviceIndex === 0) continue;
+        const gap = deviceIndex - 1;
+        gapRoutes.set(gap, [...(gapRoutes.get(gap) ?? []), ...groups.map((bond) => ({
+          index: bonds.indexOf(bond), side: "external" as const, deviceIndex
+        }))]);
+      }
+    }
     for (const [gap, routes] of gapRoutes) {
-      if (routes.some((route) => route.side === "target")) {
-        routes.sort((a, b) => (a.deviceIndex === gap ? 0 : 1) - (b.deviceIndex === gap ? 0 : 1) || a.index - b.index);
+      if (routes.some((route) => route.side !== "source")) {
+        routes.sort((a, b) => {
+          const deviceOrder = (a.deviceIndex === gap ? 0 : 1) - (b.deviceIndex === gap ? 0 : 1);
+          if (deviceOrder) return deviceOrder;
+          if (a.side === "external" && b.side === "external") {
+            return geometry.get(bonds[a.index])!.x - geometry.get(bonds[b.index])!.x;
+          }
+          if (a.side === "external" || b.side === "external") return a.side === "external" ? 1 : -1;
+          return a.index - b.index;
+        });
       }
     }
     const maxTurns = Math.max(1, ...[...gapRoutes.values()].map((routes) => routes.length));
@@ -313,11 +369,36 @@ export class NetworkSwitchCard extends LitElement {
         path: sourceGroup || targetGroup
           ? `M ${startX} ${startY}${sourceGroup ? "" : ` H ${sourceGap}`} V ${turnY} H ${targetGap} V ${targetTurnY} H ${endX}${targetGroup ? ` V ${endY}` : ""}`
           : `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
-        color: sourceGroup?.color ?? targetGroup?.color ?? CONNECTION_COLORS[index % CONNECTION_COLORS.length],
+        color: sourceGroup?.color ?? targetGroup?.color ?? independentColors.get(index)!,
         maskWidth: canvas.scrollWidth,
         maskHeight: canvas.scrollHeight
       });
     }
+    const externalLines: ExternalBondLine[] = [];
+    for (const [deviceIndex, groups] of externalByDevice) {
+      const device = devices[deviceIndex];
+      const box = (device.querySelector<HTMLElement>(".switch-chassis") ?? device).getBoundingClientRect();
+      const routes = canvas.classList.contains("canvas-stacked") && deviceIndex > 0
+        ? gapRoutes.get(deviceIndex - 1) : undefined;
+      const previous = devices[deviceIndex - 1];
+      const previousBox = previous && (previous.querySelector<HTMLElement>(".switch-chassis") ?? previous).getBoundingClientRect();
+      for (const [groupIndex, bond] of groups.entries()) {
+        const group = geometry.get(bond)!;
+        const routeIndex = routes?.findIndex((route) => route.side === "external" && route.index === bonds.indexOf(bond));
+        const turnY = routes && previousBox && routeIndex !== undefined && routeIndex >= 0
+          ? y(previousBox.bottom + (box.top - previousBox.bottom) * (routeIndex + 1) / (routes.length + 1))
+          : y(box.top) - (groups.length - groupIndex) * CONNECTION_LANE_GAP;
+        const occlusions = devices.filter((other) => other !== device).map((other) => {
+          const rect = (other.querySelector<HTMLElement>(".switch-chassis") ?? other).getBoundingClientRect();
+          return { x: x(rect.left), y: y(rect.top), width: rect.width, height: rect.height };
+        });
+        externalLines.push({
+          path: `M ${group.x} ${group.y} V ${turnY} H ${x(canvasRect.right - canvas.clientLeft)}`,
+          color: group.color, occlusions, maskWidth: canvas.scrollWidth, maskHeight: canvas.scrollHeight
+        });
+      }
+    }
+    if (JSON.stringify(externalLines) !== JSON.stringify(this.externalBondLines)) this.externalBondLines = externalLines;
     const rightmostDevice = rightmostEdge - canvasRect.left + canvas.scrollLeft - canvas.clientLeft;
     const gutter = Math.max(20, Math.ceil(rightmostLane - rightmostDevice + CONNECTION_EDGE_CLEARANCE));
     const setSpacing = (name: string, value: number): boolean => {
@@ -328,7 +409,9 @@ export class NetworkSwitchCard extends LitElement {
     };
     const changedRowGap = setSpacing("--connection-row-gap", rowGap);
     const changedGutter = setSpacing("--connection-gutter", gutter);
-    if (changedRowGap || changedGutter) this.scheduleResizeLayouts();
+    const topGap = externalBonds.length ? (Math.max(1, ...[...externalByDevice.values()].map((groups) => groups.length)) + 1) * CONNECTION_LANE_GAP : 0;
+    const changedTopGap = setSpacing("--external-top-gap", topGap);
+    if (changedRowGap || changedGutter || changedTopGap) this.scheduleResizeLayouts();
     const orderedLines = connections.flatMap((_, index) => {
       const line = lines.get(index);
       return line ? [line] : [];
@@ -584,6 +667,8 @@ export class NetworkSwitchCard extends LitElement {
     const bonds = switchBonds(this.config);
     const connections = bondConnections(switchConnections(this.config), bonds);
     const connected = connections.length > 0;
+    const externalBonds = externalBondGroups(bonds, connections);
+    const external = externalBonds.length > 0;
     const devices = this.config.devices ?? [];
     const stacked = connected || (devices.length > 1 && devices.some((device) => device.x === undefined && device.y === undefined));
     const endpointLabel = (deviceId: string, portId: string): string => {
@@ -597,12 +682,18 @@ export class NetworkSwitchCard extends LitElement {
       <ha-card>
         ${this.config.title ? html`<h2>${this.config.title}</h2>` : null}
         ${this.actionError ? html`<p class="action-error" role="alert">${this.actionError}</p>` : null}
-        <div class="canvas ${stacked ? "canvas-stacked" : ""} ${connected ? "canvas-connected" : ""} ${connected || bonds.length ? "canvas-lines" : ""}" @scroll=${this.updateConnectionLines}>
+        <div class="canvas ${stacked ? "canvas-stacked" : ""} ${connected ? "canvas-connected" : ""} ${external ? "canvas-external" : ""} ${connected || bonds.length ? "canvas-lines" : ""}" @scroll=${this.updateConnectionLines}>
           ${connected || bonds.length ? svg`
             <svg class="connection-lines" aria-hidden="true">
               <defs>
                 ${this.connectionLines.map((line, index) => svg`
                   <mask id=${`connection-mask-${index}`} maskUnits="userSpaceOnUse" x="0" y="0" width=${line.maskWidth} height=${line.maskHeight}>
+                    <rect width=${line.maskWidth} height=${line.maskHeight} fill="white"></rect>
+                    ${line.occlusions.map((box) => svg`<rect x=${box.x} y=${box.y} width=${box.width} height=${box.height} rx="6" fill="black"></rect>`)}
+                  </mask>
+                `)}
+                ${this.externalBondLines.map((line, index) => svg`
+                  <mask id=${`external-bond-mask-${index}`} maskUnits="userSpaceOnUse" x="0" y="0" width=${line.maskWidth} height=${line.maskHeight}>
                     <rect width=${line.maskWidth} height=${line.maskHeight} fill="white"></rect>
                     ${line.occlusions.map((box) => svg`<rect x=${box.x} y=${box.y} width=${box.width} height=${box.height} rx="6" fill="black"></rect>`)}
                   </mask>
@@ -613,6 +704,12 @@ export class NetworkSwitchCard extends LitElement {
                   <path class="bond-line" d=${line.path}></path>
                   <path class="connection-traffic" d=${line.path}></path>
                   ${line.points.map((point) => svg`<circle cx=${point.x} cy=${point.y} r="3"></circle>`)}
+                </g>
+              `)}
+              ${this.externalBondLines.map((line, index) => svg`
+                <g style=${`--connection-color:${line.color}`} mask=${`url(#external-bond-mask-${index})`}>
+                  <path class="external-bond-line" d=${line.path}></path>
+                  <path class="connection-traffic" d=${line.path}></path>
                 </g>
               `)}
               ${this.connectionLines.map((line, index) => svg`
@@ -635,7 +732,7 @@ export class NetworkSwitchCard extends LitElement {
             })}
           </ul>` : null}
           ${bonds.length ? html`<ul class="visually-hidden" aria-label="BOND groups">
-            ${bonds.map((bond) => html`<li>${bond.name} BOND: ${bond.ports.map((port) => endpointLabel(bond.device, port)).join(", ")}</li>`)}
+            ${bonds.map((bond) => html`<li>${bond.name} BOND: ${bond.ports.map((port) => endpointLabel(bond.device, port)).join(", ")}${externalBonds.includes(bond) ? "; connection extends outside the card" : ""}</li>`)}
           </ul>` : null}
           ${devices.map((device) => this.renderDevice(device))}
         </div>
@@ -650,10 +747,12 @@ export class NetworkSwitchCard extends LitElement {
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .canvas-stacked { row-gap: 12px; }
     .canvas-stacked .device { grid-area: auto; }
+    .canvas-external { padding-top: var(--external-top-gap, 0px); }
+    .canvas-stacked.canvas-external { row-gap: var(--connection-row-gap, 12px); }
     .canvas-connected { row-gap: var(--connection-row-gap, 12px); padding-right: min(var(--connection-gutter, 20px), 50%); }
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
-    .connection-line, .bond-line { stroke: var(--connection-color); stroke-width: 5; }
+    .connection-line, .bond-line, .external-bond-line { stroke: var(--connection-color); stroke-width: 5; }
     .connection-traffic { stroke: #fff; stroke-width: 2; stroke-dasharray: 4 14; animation: traffic-flow 0.8s linear infinite; }
     @keyframes traffic-flow { to { stroke-dashoffset: -18; } }
     @media (prefers-reduced-motion: reduce) { .connection-traffic { animation: none; } }

@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.8
+Version: 0.3.9
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.8 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.9 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -44,7 +44,7 @@ Managed switches share a common 1U chassis height, expanding together if their c
 
 Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to use the 19-inch rack width at the card's 1U scale. It is off by default and shrinks to fit narrower sections.
 
-To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers, routing outside chassis edges when needed, and stacks the devices vertically. Connections use separate channels where their routes would overlap. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
+To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers, routing outside chassis edges when needed, and stacks the devices vertically. Connections use separate channels where their routes would overlap and distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
 
 In YAML, an uplink uses the target device and port IDs:
 
@@ -58,7 +58,9 @@ ports:
 
 Add both switches and their ports under `devices`. The optional existing `connections` list can also connect configured ports on different managed switches. Remove an uplink targeting a port or switch before deleting its target; connections in the `connections` list must be removed in YAML.
 
-To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. The ports are joined even without an uplink; a single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
+To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. A single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
+
+When a BOND has no completed connection to another switch, its line automatically branches to the card's right edge. The card cannot distinguish an external device from an unconnected BOND. Once an uplink or YAML connection to another switch is configured, the line connects to that switch instead.
 
 After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and left and right gaps. Gaps default to zero and add to normal port spacing; adjacent blocks' right and left gaps add together. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
 

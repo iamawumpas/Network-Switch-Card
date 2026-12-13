@@ -41,6 +41,13 @@ export function bondConnections(connections: SwitchConnection[], bonds: BondGrou
   });
 }
 
+export function externalBondGroups(bonds: BondGroup[], connections: SwitchConnection[]): BondGroup[] {
+  const connected = new Set(connections.flatMap(({ from, to }) => [
+    bondForPort(bonds, from), bondForPort(bonds, to)
+  ]));
+  return bonds.filter((bond) => !connected.has(bond));
+}
+
 export function switchConnections(config: NetworkSwitchCardConfig): SwitchConnection[] {
   const devices = config.devices ?? [];
   const connections: SwitchConnection[] = [...(config.connections ?? [])];

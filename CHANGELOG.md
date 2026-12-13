@@ -1,3 +1,8 @@
+## 0.3.9
+
+- Extended BOND connections to the card's right edge when no switch connection is configured.
+- Added more connection colours and reduced colour reuse across independent connections.
+
 ## 0.3.8
 
 - Added BOND groups to join ports visually and merge uplinks between the same groups.
