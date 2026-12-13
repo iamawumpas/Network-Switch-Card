@@ -664,6 +664,114 @@ describe("Home Assistant custom card integration", () => {
     expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 260 40 H 310 V 120 H 310 V 195 H 260");
   });
 
+  it("separates overlapping vertical routes and reserves room outside the chassis", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q" } },
+          { id: "p2", uplink: { device: "c", port: "r" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas-connected")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 340, height: 440 }));
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: index * 160, width: 300, height: 100 }));
+    });
+    const sockets = [...canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]")].map((button, index) => {
+      const box = DOMRect.fromRect({ x: 240, y: [20, 65, 200, 360][index], width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(box);
+      const socket = button.querySelector<SVGElement>(".port-socket")!;
+      vi.spyOn(socket, "getBoundingClientRect").mockReturnValue(box);
+      return socket;
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const paths = [...canvas.querySelectorAll(".connection-line")].map((path) => path.getAttribute("d"));
+    expect(paths).toEqual([
+      "M 270 40 H 322 V 120 H 322 V 220 H 270",
+      "M 270 85 H 310 V 140 H 310 V 380 H 270"
+    ]);
+    expect(canvas.style.getPropertyValue("--connection-gutter")).toBe("32px");
+    expect(canvas.style.getPropertyValue("--connection-row-gap")).toBe("36px");
+
+    vi.mocked(sockets[0].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 240, y: 30, width: 60, height: 40 }));
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 270 50 H 322 V 120 H 322 V 220 H 270");
+    expect(canvas.querySelectorAll(".connection-line")[1].getAttribute("d")).toContain("H 310");
+
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q" } }, { id: "p2" }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r" }] }
+      ]
+    });
+    await card.updateComplete;
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelectorAll(".connection-line")).toHaveLength(1);
+    expect(canvas.style.getPropertyValue("--connection-gutter")).toBe("20px");
+    expect(canvas.style.getPropertyValue("--connection-row-gap")).toBe("12px");
+  });
+
+  it("reuses a lane for disjoint routes, including an upward connection", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [{ id: "p", uplink: { device: "b", port: "q" } }] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q" }] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r" }] },
+        { id: "d", name: "D", type: "managed_switch", ports: [{ id: "s", uplink: { device: "c", port: "r" } }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas-connected")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 340, height: 600 }));
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ y: index * 160, width: 300, height: 100 }));
+    });
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const box = DOMRect.fromRect({ x: 240, y: 20 + index * 160, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(box);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(box);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect([...canvas.querySelectorAll(".connection-line")].map((path) => path.getAttribute("d"))).toEqual([
+      "M 270 40 H 310 V 130 H 310 V 200 H 270",
+      "M 270 520 H 310 V 450 H 310 V 360 H 270"
+    ]);
+    expect(canvas.style.getPropertyValue("--connection-gutter")).toBe("20px");
+    expect(canvas.style.getPropertyValue("--connection-row-gap")).toBe("12px");
+  });
+
   it("uses separate lanes for connections turning in the same gap", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {

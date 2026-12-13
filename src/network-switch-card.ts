@@ -32,6 +32,7 @@ interface ConnectionLine {
 
 const CONNECTION_COLORS = ["#29b6f6", "#ffb300", "#ab47bc", "#26a69a"];
 const CONNECTION_EDGE_CLEARANCE = 10;
+const CONNECTION_LANE_GAP = 12;
 
 @customElement("network-switch-card")
 export class NetworkSwitchCard extends LitElement {
@@ -162,8 +163,32 @@ export class NetworkSwitchCard extends LitElement {
       const gap = Math.min(sourceIndex, sourceIndex + Math.sign(targetIndex - sourceIndex));
       gapRoutes.set(gap, [...(gapRoutes.get(gap) ?? []), index]);
     });
-    const lines: ConnectionLine[] = [];
-    for (const [index, { from, to }] of connections.entries()) {
+    const maxTurns = Math.max(1, ...[...gapRoutes.values()].map((routes) => routes.length));
+    const rowGap = maxTurns > 1 ? (maxTurns + 1) * CONNECTION_LANE_GAP : 12;
+    const rightmostEdge = Math.max(...devices.map((device) =>
+      (device.querySelector<HTMLElement>(".switch-chassis") ?? device).getBoundingClientRect().right));
+    const verticalSegments: { x: number; top: number; bottom: number }[] = [];
+    const findLane = (preferred: number, start: number, end: number): number => {
+      const top = Math.min(start, end);
+      const bottom = Math.max(start, end);
+      let lane = preferred;
+      for (;;) {
+        const conflict = verticalSegments.find((segment) =>
+          top <= segment.bottom + CONNECTION_LANE_GAP / 2 &&
+          bottom >= segment.top - CONNECTION_LANE_GAP / 2 &&
+          Math.abs(lane - segment.x) < CONNECTION_LANE_GAP - 0.001);
+        if (!conflict) return lane;
+        lane = conflict.x + CONNECTION_LANE_GAP;
+      }
+    };
+    const lines = new Map<number, ConnectionLine>();
+    const orderedConnections = connections.map((connection, index) => {
+      const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === connection.from.device);
+      const targetIndex = devices.findIndex((device) => device.dataset.deviceId === connection.to.device);
+      return { connection, index, span: Math.abs(targetIndex - sourceIndex) };
+    }).sort((a, b) => b.span - a.span || a.index - b.index);
+    let rightmostLane = -Infinity;
+    for (const { index, connection: { from, to } } of orderedConnections) {
       const source = findPort(from.device, from.port);
       const target = findPort(to.device, to.port);
       if (!source || !target) continue;
@@ -192,21 +217,26 @@ export class NetworkSwitchCard extends LitElement {
         const gap = cell.getBoundingClientRect().right + 4 * Math.min(1, socket.width / 60);
         return x(gap > box.right - CONNECTION_EDGE_CLEARANCE ? Math.max(gap, box.right + CONNECTION_EDGE_CLEARANCE) : gap);
       };
-      const sourceGap = routeGap(sourceCell, a, sourceBox);
-      const targetGap = routeGap(targetCell, b, targetBox);
       const nextDevice = devices[sourceIndex + (downward ? 1 : -1)];
       const nextBox = (nextDevice.querySelector<HTMLElement>(".switch-chassis") ?? nextDevice).getBoundingClientRect();
       const routes = gapRoutes.get(Math.min(sourceIndex, sourceIndex + (downward ? 1 : -1)))!;
       const gapTop = downward ? sourceBox.bottom : nextBox.bottom;
       const gapBottom = downward ? nextBox.top : sourceBox.top;
       const turnY = y(gapTop + (gapBottom - gapTop) * (routes.indexOf(index) + 1) / (routes.length + 1));
+      const sourceGap = findLane(routeGap(sourceCell, a, sourceBox), startY, turnY);
+      const targetGap = findLane(routeGap(targetCell, b, targetBox), turnY, endY);
+      verticalSegments.push(
+        { x: sourceGap, top: Math.min(startY, turnY), bottom: Math.max(startY, turnY) },
+        { x: targetGap, top: Math.min(turnY, endY), bottom: Math.max(turnY, endY) }
+      );
+      rightmostLane = Math.max(rightmostLane, sourceGap, targetGap);
       const occlusions = devices
         .filter((device) => device.dataset.deviceId !== from.device && device.dataset.deviceId !== to.device)
         .map((device) => {
           const box = (device.querySelector<HTMLElement>(".switch-chassis") ?? device).getBoundingClientRect();
           return { x: x(box.left), y: y(box.top), width: box.width, height: box.height };
         });
-      lines.push({
+      lines.set(index, {
         startX, startY, endX, endY, occlusions,
         path: `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
         color: CONNECTION_COLORS[index % CONNECTION_COLORS.length],
@@ -214,7 +244,22 @@ export class NetworkSwitchCard extends LitElement {
         maskHeight: canvas.scrollHeight
       });
     }
-    if (JSON.stringify(lines) !== JSON.stringify(this.connectionLines)) this.connectionLines = lines;
+    const rightmostDevice = rightmostEdge - canvasRect.left + canvas.scrollLeft - canvas.clientLeft;
+    const gutter = Math.max(20, Math.ceil(rightmostLane - rightmostDevice + CONNECTION_EDGE_CLEARANCE));
+    const setSpacing = (name: string, value: number): boolean => {
+      const spacing = `${value}px`;
+      if (canvas.style.getPropertyValue(name) === spacing) return false;
+      canvas.style.setProperty(name, spacing);
+      return true;
+    };
+    const changedRowGap = setSpacing("--connection-row-gap", rowGap);
+    const changedGutter = setSpacing("--connection-gutter", gutter);
+    if (changedRowGap || changedGutter) this.scheduleResizeLayouts();
+    const orderedLines = connections.flatMap((_, index) => {
+      const line = lines.get(index);
+      return line ? [line] : [];
+    });
+    if (JSON.stringify(orderedLines) !== JSON.stringify(this.connectionLines)) this.connectionLines = orderedLines;
   };
 
   public setConfig(config: unknown): void {
@@ -512,7 +557,7 @@ export class NetworkSwitchCard extends LitElement {
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .canvas-stacked { row-gap: 12px; }
     .canvas-stacked .device { grid-area: auto; }
-    .canvas-connected { padding-right: 20px; }
+    .canvas-connected { row-gap: var(--connection-row-gap, 12px); padding-right: min(var(--connection-gutter, 20px), 50%); }
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
     .connection-line { stroke: var(--connection-color); stroke-width: 5; }

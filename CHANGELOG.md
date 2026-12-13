@@ -1,3 +1,7 @@
+## 0.3.6
+
+- Separated overlapping connection routes and reserved space beside switches for clearer links.
+
 ## 0.3.5
 
 - Removed the 100-pixel limit on port group gaps, allowing more flexible placement across the chassis.
