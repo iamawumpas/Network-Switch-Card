@@ -103,7 +103,7 @@ describe("Home Assistant custom card integration", () => {
     expect(changed.mock.calls[1][0].detail.config.devices[0].model).toBeUndefined();
   });
 
-  it("shows a device model below its name and preserves the existing fallback", async () => {
+  it("shows a managed switch model with its name and preserves the existing fallback", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
       type: "custom:network-switch-card",
@@ -579,6 +579,68 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     expect(card.shadowRoot!.querySelectorAll(".port-cell")).toHaveLength(5);
     expect(card.shadowRoot!.querySelector(".layout-warning")).toBeNull();
+  });
+
+  it("centers single-row blocks alongside two-row blocks and places the speed key below all ports", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    const device = {
+      id: "s", name: "Switch", type: "managed_switch" as const,
+      main_supported_speeds_mbps: [1000],
+      ports: Array.from({ length: 4 }, (_, index) => ({ id: `p${index}` })),
+      port_layout: [
+        { type: "ethernet" as const, rows: 1, columns: 1, numbering: "row" as const, gap_before: 0 },
+        { type: "sfp" as const, rows: 2, columns: 1, numbering: "row" as const, gap_before: 16 }
+      ]
+    };
+    card.setConfig({ type: "custom:network-switch-card", devices: [device] });
+    document.body.append(card);
+    await card.updateComplete;
+    const chassis = card.shadowRoot!.querySelector(".switch-chassis")!;
+    const blocks = chassis.querySelectorAll(".layout-block");
+    expect(blocks[0].classList.contains("layout-block-centered")).toBe(true);
+    expect(blocks[1].classList.contains("layout-block-centered")).toBe(false);
+    expect(chassis.lastElementChild?.classList.contains("speed-legend")).toBe(true);
+    expect(chassis.lastElementChild?.previousElementSibling?.classList.contains("ports-grid")).toBe(true);
+
+    card.setConfig({ type: "custom:network-switch-card", devices: [{ ...device, port_layout: [device.port_layout[0]] }] });
+    await card.updateComplete;
+    expect(chassis.querySelector(".layout-block-centered")).toBeNull();
+  });
+
+  it("uses space beside the lower port row for the key only when it fits", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", main_supported_speeds_mbps: [1000], ports: [{ id: "p1" }],
+        port_layout: [
+          { type: "ethernet", rows: 1, columns: 1, numbering: "row", gap_before: 0 },
+          { type: "sfp", rows: 2, columns: 1, numbering: "row", gap_before: 16 }
+        ]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const viewport = card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!;
+    const legend = card.shadowRoot!.querySelector<HTMLElement>(".speed-legend")!;
+    const ports = viewport.querySelectorAll<HTMLElement>(".port-cell");
+    Object.defineProperty(viewport, "clientWidth", { value: 320 });
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 100 }));
+    vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 88, width: 150, height: 12 }));
+    vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 20, width: 68, height: 50 }));
+    vi.spyOn(ports[2], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 40 }));
+    notify!([], {} as ResizeObserver);
+    expect(legend.classList.contains("speed-legend-overlay")).toBe(true);
+
+    vi.mocked(ports[2].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 60, width: 68, height: 40 }));
+    notify!([], {} as ResizeObserver);
+    expect(legend.classList.contains("speed-legend-overlay")).toBe(false);
   });
 
   it("scales custom layouts as their available width changes and cleans up the observer", async () => {

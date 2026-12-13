@@ -47,6 +47,7 @@ export class NetworkSwitchCard extends LitElement {
 
   private observeLayouts(): void {
     this.layoutObserver?.disconnect();
+    this.renderRoot.querySelectorAll(".speed-legend-overlay").forEach((legend) => legend.classList.remove("speed-legend-overlay"));
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
@@ -61,6 +62,24 @@ export class NetworkSwitchCard extends LitElement {
       const scale = Math.min(1, viewport.clientWidth / width);
       layout.style.setProperty("--layout-zoom", String(scale));
       layout.style.setProperty("--dialog-zoom", String(1 / scale));
+
+      const legend = viewport.parentElement?.querySelector<HTMLElement>(".speed-legend");
+      if (!legend) return;
+      legend.classList.remove("speed-legend-overlay");
+      if (!viewport.hasAttribute("data-legend-overlay") || !legend.querySelector(".legend-item")) return;
+
+      // Use the space beside the lower row only when the unscaled key fits without covering ports.
+      legend.classList.add("speed-legend-overlay");
+      const area = viewport.getBoundingClientRect();
+      const key = legend.getBoundingClientRect();
+      const overlapsPort = [...viewport.querySelectorAll<HTMLElement>(".port-cell")].some((port) => {
+        const rect = port.getBoundingClientRect();
+        return key.left < rect.right && key.right > rect.left && key.top < rect.bottom && key.bottom > rect.top;
+      });
+      if (key.top < area.top || key.bottom > area.bottom || key.left < area.left || key.right > area.right ||
+          legend.scrollWidth > legend.clientWidth || overlapsPort) {
+        legend.classList.remove("speed-legend-overlay");
+      }
     });
   };
 
@@ -160,6 +179,7 @@ export class NetworkSwitchCard extends LitElement {
     const ports = device.ports ?? [];
     const count = Math.max(8, ports.length);
     const blocks = device.port_layout;
+    const hasTwoRows = blocks?.some((block) => block.rows === 2);
     let offset = 0;
     const layout = blocks?.map((block) => {
       const slots = layoutSlots(block, offset);
@@ -187,17 +207,13 @@ export class NetworkSwitchCard extends LitElement {
             ${model ? html`<span class="device-kind">${model}</span>` : null}
             ${device.uplink_entity ? html`<span class="uplink">Uplink: ${this.entityValue(device.uplink_entity)}</span>` : null}
           </div>
-          <div class="speed-legend" aria-label="Supported link speeds">
-            ${SPEEDS.filter((speed) => speeds.has(speed.mbps)).map((speed) => html`
-              <span class="legend-item"><span class="legend-dot" style=${`--speed-color:${speed.color}`}></span>${speed.label}</span>
-            `)}
-          </div>
         </div>
-        <div class="ports-scroll" role="group" aria-label="Ports" data-layout-width=${blocks ? layoutWidth(blocks) : nothing}>
+        <div class="ports-scroll" role="group" aria-label="Ports" data-layout-width=${blocks ? layoutWidth(blocks) : nothing}
+          data-legend-overlay=${hasTwoRows && blocks?.some((block) => block.rows === 1) && ports.length <= offset ? "" : nothing}>
           ${layout ? html`
             <div class="layout-blocks">
               ${layout.map(({ block, slots }, blockIndex) => html`
-                <div class="layout-block" style=${`grid-template-columns:repeat(${block.columns}, 68px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
+                <div class="layout-block ${hasTwoRows && block.rows === 1 ? "layout-block-centered" : ""}" style=${`grid-template-columns:repeat(${block.columns}, 68px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
                   ${slots.map(({ index, row, column }) => this.renderPort(ports[index], index, block.type, row, column))}
                 </div>
               `)}
@@ -214,6 +230,11 @@ export class NetworkSwitchCard extends LitElement {
             ${ports.slice(offset).map((port, index) => this.renderPort(port, offset + index))}
           </div>
         ` : null}
+        <div class="speed-legend" aria-label="Supported link speeds" style=${speeds.size ? "padding:0 12px 2px" : ""}>
+          ${SPEEDS.filter((speed) => speeds.has(speed.mbps)).map((speed) => html`
+            <span class="legend-item"><span class="legend-dot" style=${`--speed-color:${speed.color}`}></span>${speed.label}</span>
+          `)}
+        </div>
       </div>
     `;
   }
@@ -324,18 +345,21 @@ export class NetworkSwitchCard extends LitElement {
     .canvas { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
-    .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
-    .switch-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
-    .speed-legend { display: flex; justify-content: flex-end; align-content: flex-start; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; }
+    .switch-chassis { position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
+    .switch-heading { padding: 4px 12px 0; overflow-wrap: anywhere; }
+    .speed-legend { display: flex; justify-content: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 3px 8px; font-size: 9px; line-height: 1.2; }
+    .speed-legend-overlay { position: absolute; bottom: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
+    .switch-identity .device-kind { display: inline; margin: 0 0 0 8px; }
     .ports-scroll { overflow-x: auto; }
-    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 12px var(--port-gap); padding: 8px; box-sizing: border-box; }
-    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 4px; width: max-content; padding: 8px; zoom: var(--layout-zoom, 1); }
+    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px 2px; box-sizing: border-box; }
+    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px 2px; zoom: var(--layout-zoom, 1); }
     .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }
+    .layout-block-centered { grid-template-rows: auto auto; row-gap: 2px; align-self: center; }
     .layout-warning { padding: 8px; color: var(--secondary-text-color); font-size: 12px; }
-    .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
+    .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 2px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
     .port-button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--primary-text-color, #fff); cursor: pointer; }
     .port-socket { display: block; width: 60px; max-width: 100%; height: auto; overflow: visible; }
     .socket-frame { fill: #202428; stroke: #777; }

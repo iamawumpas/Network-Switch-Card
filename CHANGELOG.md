@@ -1,3 +1,8 @@
+## 0.2.7
+
+- Placed managed switch models alongside their names and made the switch chassis more compact.
+- Centered single-row port blocks beside two-row blocks and moved the speed key to the lower left, using available space alongside the ports when possible.
+
 ## 0.2.6
 
 - Added per-switch port layout blocks with Ethernet and SFP sockets, numbering options, spacing, and an editor preview.
