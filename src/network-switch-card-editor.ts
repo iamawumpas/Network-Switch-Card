@@ -143,7 +143,7 @@ export class NetworkSwitchCardEditor extends LitElement {
     return html`
       <div class="field-pair port-layout">
         <strong>Port layout</strong>
-        <small>Arrange blocks from left to right. Slots use ports in the order listed above; the block type does not change speed groups or entity mappings.</small>
+        <small>Arrange blocks from left to right. Left and right gaps add to the normal port spacing. Slots use ports in the order listed above; the block type does not change speed groups or entity mappings.</small>
         ${blocks ? html`
           ${blocks.map((block, blockIndex) => html`
             <div class="layout-settings">
@@ -192,19 +192,21 @@ export class NetworkSwitchCardEditor extends LitElement {
                     if (value === "row" || value === "column") this.updateBlock(deviceIndex, blockIndex, { numbering: value });
                   }}><option value="row">Across rows</option><option value="column">Down columns</option></select>
                 </label>
-                ${blockIndex ? html`<label><span>Gap before block (px)</span>
-                  <input type="number" min="0" max="100" step="1" required .value=${String(block.gap_before)}
-                    @change=${(event: Event) => {
-                      const input = event.currentTarget as HTMLInputElement;
-                      if (input.reportValidity()) this.updateBlock(deviceIndex, blockIndex, { gap_before: input.valueAsNumber });
-                    }} />
-                </label>` : null}
+                ${([["gap_before", "Left gap (px)"], ["gap_after", "Right gap (px)"]] as const).map(([key, label]) => html`
+                  <label><span>${label}</span>
+                    <input type="number" min="0" max="100" step="1" required .value=${String(block[key] ?? 0)}
+                      @change=${(event: Event) => {
+                        const input = event.currentTarget as HTMLInputElement;
+                        if (input.reportValidity()) this.updateBlock(deviceIndex, blockIndex, { [key]: input.valueAsNumber });
+                      }} />
+                  </label>
+                `)}
               </div>
             </div>
           `)}
           <div class="layout-actions">
             <button type="button" class="add-block" ?disabled=${blocks.length >= 16}
-              @click=${() => this.updateDevice(deviceIndex, { port_layout: [...blocks, { type: "ethernet", rows: 1, columns: 1, numbering: "row", gap_before: 16 }] })}>Add block</button>
+              @click=${() => this.updateDevice(deviceIndex, { port_layout: [...blocks, { type: "ethernet", rows: 1, columns: 1, numbering: "row", gap_before: 0, gap_after: 0 }] })}>Add block</button>
             <button type="button" @click=${() => this.updateDevice(deviceIndex, { port_layout: undefined })}>Use automatic layout</button>
           </div>
           <strong>Layout preview</strong>
@@ -212,7 +214,7 @@ export class NetworkSwitchCardEditor extends LitElement {
             <div class="layout-preview">
               ${preview?.map(({ block, slots }, blockIndex) => html`
                 <div class="preview-block ${block.type}" aria-label=${`${block.type === "sfp" ? "SFP" : "Ethernet"} block ${blockIndex + 1}`}
-                  style=${`grid-template-columns:repeat(${block.columns}, 32px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
+                  style=${`grid-template-columns:repeat(${block.columns}, 32px);margin-left:${(block.gap_before ?? 0) * 32 / 68}px;margin-right:${(block.gap_after ?? 0) * 32 / 68}px`}>
                   ${slots.map(({ index, row, column }) => html`<span class="preview-slot" style=${`grid-row:${row + 1};grid-column:${column + 1}`}
                     title=${device.ports?.[index]?.name ?? `Port ${index + 1}`}>${index + 1}</span>`)}
                 </div>
@@ -549,7 +551,7 @@ export class NetworkSwitchCardEditor extends LitElement {
     .layout-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .layout-preview-scroll { overflow-x: auto; }
     .layout-preview { display: flex; width: max-content; }
-    .preview-block { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--divider-color, #777); border-radius: 4px; }
+    .preview-block { display: grid; gap: 4px; padding: 1px; border: 1px solid var(--divider-color, #777); border-radius: 4px; }
     .preview-slot { display: grid; place-items: center; min-height: 28px; border: 1px solid var(--divider-color, #777); border-radius: 3px; }
     .preview-block.sfp .preview-slot { border-radius: 0; border-style: double; }
     .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }

@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.3
+Version: 0.3.4
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.3 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.4 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -58,18 +58,18 @@ ports:
 
 Add both switches and their ports under `devices`. The optional existing `connections` list can also connect configured ports on different managed switches. Remove an uplink targeting a port or switch before deleting its target; connections in the `connections` list must be removed in YAML.
 
-After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and the gap before it. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
+After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and left and right gaps. Gaps default to zero and add to normal port spacing; adjacent blocks' right and left gaps add together. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
 
 For example, two groups of 2×4 Ethernet ports followed by two SFP ports can be configured as:
 
 ```yaml
 port_layout:
-  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 0 }
-  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 16 }
-  - { type: sfp, rows: 1, columns: 2, numbering: row, gap_before: 16 }
+  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 0, gap_after: 0 }
+  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 16, gap_after: 0 }
+  - { type: sfp, rows: 1, columns: 2, numbering: row, gap_before: 16, gap_after: 0 }
 ```
 
-Place `port_layout` under the managed switch, alongside `ports`. Its first block starts at the left; `gap_before` applies only to subsequent blocks, in pixels.
+Place `port_layout` under the managed switch, alongside `ports`. Each block's optional `gap_before` and `gap_after` add 0-100 pixels to its left and right respectively. Existing `gap_before` values are retained; all blocks now have normal port spacing between them.
 
 Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
 

@@ -2,7 +2,7 @@ import type { PortLayoutBlock } from "./types";
 
 export function layoutWidth(blocks: PortLayoutBlock[]): number {
   return blocks.reduce((width, block, index) =>
-    width + block.columns * 76 - 8 + (index ? block.gap_before : 0), 16);
+    width + block.columns * 76 - 8 + (index ? 8 : 0) + (block.gap_before ?? 0) + (block.gap_after ?? 0), 16);
 }
 
 export function layoutSlots(block: PortLayoutBlock, offset: number): Array<{ index: number; row: number; column: number }> {

@@ -1,3 +1,8 @@
+## 0.3.4
+
+- Added adjustable left and right gaps for every port group, with normal port spacing by default.
+- Updated the layout preview to reflect group spacing.
+
 ## 0.3.3
 
 - Added an optional 19-inch full-width chassis for managed switches, scaled to fit narrower cards.

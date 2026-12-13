@@ -182,10 +182,13 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
       if (block.numbering !== "row" && block.numbering !== "column") {
         throw new ConfigError(`${location}.numbering must be row or column.`);
       }
-      if (typeof block.gap_before !== "number" || !Number.isInteger(block.gap_before) || block.gap_before < 0 || block.gap_before > 100) {
-        throw new ConfigError(`${location}.gap_before must be a whole number from 0 to 100.`);
+      for (const key of ["gap_before", "gap_after"] as const) {
+        const gap = block[key];
+        if (gap !== undefined && (typeof gap !== "number" || !Number.isInteger(gap) || gap < 0 || gap > 100)) {
+          throw new ConfigError(`${location}.${key} must be a whole number from 0 to 100.`);
+        }
       }
-      return { ...block, type: block.type, rows: block.rows, columns: block.columns, numbering: block.numbering, gap_before: block.gap_before };
+      return { ...block, type: block.type, rows: block.rows, columns: block.columns, numbering: block.numbering };
     });
   }
   return device;

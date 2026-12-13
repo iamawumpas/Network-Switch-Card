@@ -5,7 +5,8 @@ export interface PortLayoutBlock {
   rows: number;
   columns: number;
   numbering: "row" | "column";
-  gap_before: number;
+  gap_before?: number;
+  gap_after?: number;
 }
 
 export interface NetworkPortConfig {

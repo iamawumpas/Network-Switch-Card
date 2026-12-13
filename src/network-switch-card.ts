@@ -345,8 +345,8 @@ export class NetworkSwitchCard extends LitElement {
           data-legend-overlay=${hasTwoRows && blocks?.some((block) => block.rows === 1) && ports.length <= offset ? "" : nothing}>
           ${layout ? html`
             <div class="layout-blocks">
-              ${layout.map(({ block, slots }, blockIndex) => html`
-                <div class="layout-block ${hasTwoRows && block.rows === 1 ? "layout-block-centered" : ""}" style=${`grid-template-columns:repeat(${block.columns}, 68px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
+              ${layout.map(({ block, slots }) => html`
+                <div class="layout-block ${hasTwoRows && block.rows === 1 ? "layout-block-centered" : ""}" style=${`grid-template-columns:repeat(${block.columns}, 68px);margin-left:${block.gap_before ?? 0}px;margin-right:${block.gap_after ?? 0}px`}>
                   ${slots.map(({ index, row, column }) => this.renderPort(ports[index], index, block.type, row, column))}
                 </div>
               `)}
@@ -536,7 +536,7 @@ export class NetworkSwitchCard extends LitElement {
     .ports-scroll-heading { padding-top: var(--chassis-inset); }
     .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px; box-sizing: border-box; }
     .full-width-chassis .ports-grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--port-cell-width), 100%), var(--port-cell-width))); }
-    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }
+    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; gap: 2px var(--port-gap); width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }
     .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }
     .layout-block-centered { grid-template-rows: auto auto; row-gap: 2px; align-self: center; }
     .layout-warning { padding: 8px; color: var(--secondary-text-color); font-size: 12px; }
