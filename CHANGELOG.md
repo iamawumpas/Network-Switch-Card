@@ -1,3 +1,7 @@
+## 0.3.7
+
+- Added a per-port manual connection status, with configured link-status entities taking priority.
+
 ## 0.3.6
 
 - Separated overlapping connection routes and reserved space beside switches for clearer links.

@@ -254,6 +254,37 @@ describe("Home Assistant custom card integration", () => {
     expect(config.devices[0].ports[1].status_entity).toBeUndefined();
   });
 
+  it("edits and clears the per-port manual connection status", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p" }, { id: "q" }] }]
+    });
+    document.body.append(editor);
+    editor.addEventListener("config-changed", (event) => {
+      editor.setConfig((event as CustomEvent<{ config: NetworkSwitchCardConfig }>).detail.config);
+    });
+    await editor.updateComplete;
+    const root = editor.shadowRoot!;
+    const checkbox = root.querySelector<HTMLInputElement>(".port-connected")!;
+    expect(checkbox.indeterminate).toBe(true);
+    expect(root.querySelector(".port-content")?.textContent).toContain("Manual status: Not set");
+    checkbox.click();
+    await editor.updateComplete;
+    expect(editor.config?.devices?.[0].ports?.[0].port_connected).toBe(true);
+    expect(editor.config?.devices?.[0].ports?.[1].port_connected).toBeUndefined();
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.indeterminate).toBe(false);
+    checkbox.click();
+    await editor.updateComplete;
+    expect(editor.config?.devices?.[0].ports?.[0].port_connected).toBe(false);
+    expect(root.querySelector(".port-content")?.textContent).toContain("Manual status: Disconnected");
+    root.querySelector<HTMLButtonElement>(".clear-port-connected")!.click();
+    await editor.updateComplete;
+    expect(editor.config?.devices?.[0].ports?.[0].port_connected).toBeUndefined();
+    expect(checkbox.indeterminate).toBe(true);
+  });
+
   it("finds and selects entities by port number or device name without filtering by sensor type", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
@@ -895,6 +926,41 @@ describe("Home Assistant custom card integration", () => {
     card.hass = { ...card.hass!, states: { ...card.hass!.states, "binary_sensor.link2": { state: "off", attributes: {} } } };
     await card.updateComplete;
     expect(ports[1].querySelector("svg")?.getAttribute("aria-label")).toContain("Disconnected");
+  });
+
+  it("uses manual port status only when no link entity is configured", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", ports: [
+          { id: "unset" },
+          { id: "on", port_connected: true, speed_mbps: 1000 },
+          { id: "off", port_connected: false, speed_mbps: 1000 },
+          { id: "entity-off", port_connected: true, status_entity: "binary_sensor.off" },
+          { id: "entity-on", port_connected: false, status_entity: "binary_sensor.on" },
+          { id: "entity-unavailable", port_connected: true, status_entity: "binary_sensor.unavailable" },
+          { id: "entity-missing", port_connected: true, status_entity: "binary_sensor.missing" }
+        ]
+      }]
+    });
+    card.hass = { states: {
+      "binary_sensor.off": { state: "off", attributes: {} },
+      "binary_sensor.on": { state: "on", attributes: {} },
+      "binary_sensor.unavailable": { state: "unavailable", attributes: {} }
+    }, callService: vi.fn() };
+    document.body.append(card);
+    await card.updateComplete;
+    const ports = card.shadowRoot!.querySelectorAll(".port-cell");
+    expect(ports[0].querySelector(".port-led.unknown")).not.toBeNull();
+    expect(ports[0].querySelector(".port-values")?.textContent).toContain("Link: Not configured");
+    expect(ports[1].querySelector(".port-led.connected")).not.toBeNull();
+    expect(ports[1].querySelector(".port-values")?.textContent).toContain("Speed: 1 Gbs");
+    expect(ports[2].querySelector(".port-led.disconnected")).not.toBeNull();
+    expect(ports[2].querySelector(".port-values")?.textContent).toContain("Speed: Unavailable (link down)");
+    expect(ports[3].querySelector(".port-led.disconnected")).not.toBeNull();
+    expect(ports[4].querySelector(".port-led.connected")).not.toBeNull();
+    expect(ports[5].querySelector(".port-values")?.textContent).toContain("Link: Unavailable");
+    expect(ports[6].querySelector(".port-values")?.textContent).toContain("Link: Not found");
   });
 
   it("opens only the selected port's details and keeps them live", async () => {

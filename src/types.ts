@@ -14,6 +14,7 @@ export interface NetworkPortConfig {
   name?: string;
   uplink?: { device?: string; port?: string };
   status_entity?: string;
+  port_connected?: boolean;
   speed_entity?: string;
   speed_mbps?: number;
   speed_group?: "main" | "uplink";

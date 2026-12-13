@@ -338,7 +338,9 @@ export class NetworkSwitchCard extends LitElement {
   }
 
   private linkState(port?: NetworkPortConfig): string {
-    if (!port?.status_entity) return "Not configured";
+    if (!port?.status_entity) {
+      return port?.port_connected === undefined ? "Not configured" : port.port_connected ? "Connected" : "Disconnected";
+    }
     const value = this.hass?.states[port.status_entity]?.state;
     if (value === "on") return "Connected";
     if (value === "off") return "Disconnected";

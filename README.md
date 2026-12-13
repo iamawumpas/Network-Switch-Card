@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.6
+Version: 0.3.7
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.6 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.7 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -77,7 +77,7 @@ Enter the switch name and optional model manually or map `name_entity` and `mode
 
 Mapped throughput, packet counts, PoE power and VLAN data are shown in the port details; unmapped values are omitted. Throughput and packet counts can use separate RX and TX entities; `traffic_entity` remains available for a combined throughput sensor. These values come from existing entities and are not calculated by the card. The former `show_traffic`, `show_packets`, `show_poe` and `show_vlan` settings are accepted but no longer hide mapped entities.
 
-For link indicators, map an entity whose raw state is `on` for connected and `off` for disconnected. The link LED is green for connected, red for disconnected, and grey for unknown. A separate LED shows the negotiated speed using the chassis key; the speed is also shown in the port details. The LED is outlined when the speed is unknown, unsupported by the colour key, or the link is down. The old `show_speed` setting is accepted but no longer controls the speed display. Map a PoE status entity to show a lightning symbol only while its state is `on`. Link, speed and PoE states are available to screen readers.
+For link indicators, map an entity whose raw state is `on` for connected and `off` for disconnected, or use the per-port **Port connected (manual)** checkbox (`port_connected: true` or `false` in YAML). This manual value belongs to the card configuration; it does not create a Home Assistant entity. An unset manual status remains unknown, and a configured link status entity takes priority even when unavailable. The link LED is green for connected, red for disconnected, and grey for unknown. A separate LED shows the negotiated speed using the chassis key; the speed is also shown in the port details. The LED is outlined when the speed is unknown, unsupported by the colour key, or the link is down. The old `show_speed` setting is accepted but no longer controls the speed display. Map a PoE status entity to show a lightning symbol only while its state is `on`. Link, speed and PoE states are available to screen readers.
 
 Select the switch's supported speeds separately for main and SFP/uplink ports. Choose each port's speed group in the editor; ports default to the main group. These groups describe capabilities and do not determine the socket's physical type. The key shows the union of capabilities for configured ports, not the current negotiated speeds.
 

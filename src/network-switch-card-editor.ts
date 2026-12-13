@@ -9,7 +9,6 @@ import type { EditorHomeAssistant } from "./entity-input";
 import "./entity-input";
 
 const portEntityFields = [
-  ["status_entity", "Link status entity"],
   ["poe_status_entity", "PoE status entity"],
   ["poe_power_entity", "PoE power entity"],
   ["vlan_entity", "VLAN entity"],
@@ -295,6 +294,26 @@ export class NetworkSwitchCardEditor extends LitElement {
             ` : null}
 
             <div class="field-pair">
+              <strong>Link status</strong>
+              <small>The entity takes priority when configured, even if unavailable. Otherwise, use the manual setting; an unset status remains unknown.</small>
+              <network-switch-card-entity-input .hass=${this.hass} .label=${"Link status entity"} .value=${port.status_entity ?? ""}
+                .placeholder=${"binary_sensor.example"}
+                @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updatePort(deviceIndex, portIndex, { status_entity: event.detail.value })}>
+              </network-switch-card-entity-input>
+              <label class="checkbox">
+                <input type="checkbox" class="port-connected" .checked=${port.port_connected === true} .indeterminate=${port.port_connected === undefined}
+                  @change=${(event: Event) => this.updatePort(deviceIndex, portIndex, {
+                    port_connected: (event.currentTarget as HTMLInputElement).checked
+                  })} />
+                <span>Port connected (manual)</span>
+              </label>
+              <small>Manual status: ${port.port_connected === undefined ? "Not set" : port.port_connected ? "Connected" : "Disconnected"}</small>
+              ${port.port_connected !== undefined ? html`
+                <button type="button" class="clear-port-connected" @click=${() => this.updatePort(deviceIndex, portIndex, { port_connected: undefined })}>Clear manual status</button>
+              ` : null}
+            </div>
+
+            <div class="field-pair">
               <strong>Current link speed</strong>
               <small>The entity takes priority. The manual speed is used only when no entity is configured.</small>
               <div class="field-grid">
@@ -342,7 +361,7 @@ export class NetworkSwitchCardEditor extends LitElement {
               <div class="field-grid">
                 ${portEntityFields.map(([key, label]) => html`
                   <network-switch-card-entity-input .hass=${this.hass} .label=${label} .value=${port[key] ?? ""}
-                    .placeholder=${key === "status_entity" || key === "poe_status_entity" ? "binary_sensor.example" : "sensor.example"}
+                    .placeholder=${key === "poe_status_entity" ? "binary_sensor.example" : "sensor.example"}
                     @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updatePort(deviceIndex, portIndex, { [key]: event.detail.value })}>
                   </network-switch-card-entity-input>
                 `)}

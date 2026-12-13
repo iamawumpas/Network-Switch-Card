@@ -114,7 +114,7 @@ function parsePort(value: unknown, context: string): NetworkPortConfig {
     }
     port.speed_group = value.speed_group;
   }
-  for (const key of ["show_speed", "show_traffic", "show_packets", "show_poe", "show_vlan"] as const) {
+  for (const key of ["port_connected", "show_speed", "show_traffic", "show_packets", "show_poe", "show_vlan"] as const) {
     if (value[key] !== undefined && typeof value[key] !== "boolean") {
       throw new ConfigError(`${context}.${key} must be a Boolean.`);
     }
