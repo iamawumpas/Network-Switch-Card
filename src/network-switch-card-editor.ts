@@ -256,6 +256,15 @@ export class NetworkSwitchCardEditor extends LitElement {
               <small id=${`port-name-help-${deviceIndex}-${portIndex}`}>Maximum ${MAX_PORT_NAME_LENGTH} characters; omit domains and periods.</small>
             </label>
 
+            <label>
+              <span>BOND group</span>
+              <input class="bond-group" .value=${port.bond_group ?? ""} placeholder="e.g. bond1"
+                @change=${(event: Event) => this.updatePort(deviceIndex, portIndex, {
+                  bond_group: this.textValue(event).trim() || undefined
+                })} />
+              <small>Give two or more ports on this switch the same group name.</small>
+            </label>
+
             <label class="checkbox">
               <input type="checkbox" class="uplink-enabled" .checked=${port.uplink !== undefined}
                 @change=${(event: Event) => this.updatePort(deviceIndex, portIndex, {
@@ -386,11 +395,9 @@ export class NetworkSwitchCardEditor extends LitElement {
     const managed = device.type === "managed_switch";
     return html`
       <section class="device-editor" aria-label=${device.name || `Device ${index + 1}`}>
-        <div class="device-heading">
-          <strong>${device.name || `Device ${index + 1}`}</strong>
-          <button type="button" class="remove" ?disabled=${connected}
-            @click=${() => this.removeDevice(index)}>Remove</button>
-        </div>
+        <details class="device-details" open>
+          <summary>${device.name || `Device ${index + 1}`}</summary>
+          <div class="device-content">
         ${connected ? html`<small>Remove this device's connections before removing the device.</small>` : null}
         <div class=${managed ? "field-pair" : "field-grid"}>
           ${managed ? html`<strong>Device name</strong><small>The entity overrides the manual name when available.</small>` : null}
@@ -527,6 +534,10 @@ export class NetworkSwitchCardEditor extends LitElement {
             @entity-changed=${(event: CustomEvent<{ value?: string }>) => this.updateDevice(index, { action_entity: event.detail.value })}>
           </network-switch-card-entity-input>
         ` : null}
+          </div>
+        </details>
+        <button type="button" class="remove" ?disabled=${connected}
+          @click=${() => this.removeDevice(index)}>Remove</button>
       </section>
     `;
   }
@@ -559,10 +570,13 @@ export class NetworkSwitchCardEditor extends LitElement {
 
   static styles = css`
     :host { display: block; color: var(--primary-text-color); }
-    .editor, .section, .device-editor, .port-content { display: grid; gap: 12px; }
+    .editor, .section, .device-content, .port-content { display: grid; gap: 12px; }
     .section { border: 1px solid var(--divider-color, #777); border-radius: 10px; padding: 14px; }
-    .device-editor { padding: 12px; border-radius: 8px; background: var(--secondary-background-color, var(--card-background-color, transparent)); }
-    .heading, .device-heading, .ports-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .device-editor { position: relative; padding: 12px; border-radius: 8px; background: var(--secondary-background-color, var(--card-background-color, transparent)); }
+    .device-details > summary { cursor: pointer; min-height: 36px; box-sizing: border-box; padding: 8px 88px 8px 0; font-weight: 600; overflow-wrap: anywhere; }
+    .device-content { padding-top: 12px; }
+    .device-editor > .remove { position: absolute; top: 12px; right: 12px; }
+    .heading, .ports-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .heading > div, .ports-heading > div { display: grid; gap: 3px; }
     .add-ports-form { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--divider-color, #777); border-radius: 6px; }
     .add-ports-actions { display: flex; flex-wrap: wrap; gap: 8px; }

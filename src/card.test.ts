@@ -101,6 +101,53 @@ describe("Home Assistant custom card integration", () => {
     expect(canvas.classList.contains("canvas-stacked")).toBe(true);
   });
 
+  it("independently collapses device settings without losing their state", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    const config: NetworkSwitchCardConfig = {
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "First", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "b", name: "Second", type: "generic" }
+      ]
+    };
+    editor.setConfig(config);
+    await editor.updateComplete;
+    const changed = vi.fn();
+    editor.addEventListener("config-changed", changed);
+    const details = editor.shadowRoot!.querySelectorAll<HTMLDetailsElement>(".device-details");
+    expect([...details].map((element) => element.open)).toEqual([true, true]);
+    details[0].open = false;
+    expect(details[1].open).toBe(true);
+    expect(changed).not.toHaveBeenCalled();
+    editor.setConfig({ ...config, title: "Updated" });
+    await editor.updateComplete;
+    expect(details[0].open).toBe(false);
+    details[0].open = true;
+    expect(details[0].querySelector(".port-details")).not.toBeNull();
+  });
+
+  it("edits and clears a port's BOND group", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    document.body.append(editor);
+    editor.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "a", name: "A", type: "managed_switch", ports: [{ id: "p" }] }]
+    });
+    editor.addEventListener("config-changed", (event) => editor.setConfig(
+      (event as CustomEvent<{ config: NetworkSwitchCardConfig }>).detail.config
+    ));
+    await editor.updateComplete;
+    const input = editor.shadowRoot!.querySelector<HTMLInputElement>(".bond-group")!;
+    input.value = " bond1 ";
+    input.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(editor.config?.devices?.[0].ports?.[0].bond_group).toBe("bond1");
+    input.value = "";
+    input.dispatchEvent(new Event("change"));
+    expect(editor.config?.devices?.[0].ports?.[0].bond_group).toBeUndefined();
+  });
+
   it("matches switch heights and shrinks them when content needs less space", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
@@ -576,6 +623,114 @@ describe("Home Assistant custom card integration", () => {
     await editor.updateComplete;
     expect(changed.mock.calls.at(-1)?.[0].detail.config.devices?.[0].ports?.[0].uplink).toBeUndefined();
     expect(editor.shadowRoot!.querySelectorAll(".device-editor")[1].querySelector<HTMLButtonElement>(".remove-port")?.disabled).toBe(false);
+  });
+
+  it("draws unlinked BOND members without stacking manually positioned devices", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", x: 10, ports: [
+          { id: "p1", bond_group: "bond1" }, { id: "p2", bond_group: "bond1" },
+          { id: "p3", bond_group: "incomplete" }
+        ] },
+        { id: "b", name: "B", type: "generic", x: 400 }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    expect(canvas.classList.contains("canvas-stacked")).toBe(false);
+    expect(canvas.classList.contains("canvas-connected")).toBe(false);
+    const sockets = [...canvas.querySelectorAll<SVGElement>(".port-socket")];
+    vi.spyOn(sockets[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 20, y: 40, width: 60, height: 40 }));
+    const second = vi.spyOn(sockets[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 100, y: 120, width: 60, height: 40 }));
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelectorAll(".bond-line")).toHaveLength(1);
+    expect(canvas.querySelector(".bond-line")?.getAttribute("d")).toBe("M 50 60 V 100 H 90 M 130 140 V 100 H 90");
+    expect(canvas.querySelectorAll(".connection-line")).toHaveLength(0);
+    expect(canvas.querySelector('[aria-label="BOND groups"]')?.textContent).toContain("bond1 BOND: A, port 1, A, port 2");
+    second.mockReturnValue(DOMRect.fromRect({ x: 140, y: 40, width: 60, height: 40 }));
+    canvas.querySelector(".ports-scroll")!.dispatchEvent(new Event("scroll"));
+    await card.updateComplete;
+    expect(canvas.querySelector(".bond-line")?.getAttribute("d")).toBe("M 50 60 V 60 H 110 M 170 60 V 60 H 110");
+  });
+
+  it("merges BOND uplinks to the same target and keeps different targets", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", bond_group: "bond1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", bond_group: "bond1", uplink: { device: "b", port: "q2" } },
+          { id: "p3", bond_group: "bond1", uplink: { device: "c", port: "r" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [
+          { id: "q1", bond_group: "bond2" },
+          { id: "q2", bond_group: "bond2", uplink: { device: "a", port: "p2" } }
+        ] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 340, height: 440 }));
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ y: index * 160, width: 300, height: 100 }));
+    });
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const positions = [[20, 40], [100, 40], [180, 40], [20, 200], [100, 200], [180, 360]];
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelectorAll(".bond-line")).toHaveLength(2);
+    const paths = [...canvas.querySelectorAll(".connection-line")].map((path) => path.getAttribute("d"));
+    expect(paths).toHaveLength(2);
+    expect(paths[0]).toBe("M 130 60 V 115 H 322 V 145 H 90 V 220");
+    expect(paths[1]).toBe("M 130 60 V 130 H 310 V 380 H 210");
+    expect(canvas.querySelector('[aria-label="Switch connections"]')?.querySelectorAll("li")).toHaveLength(2);
+    expect(canvas.querySelector('[aria-label="Switch connections"]')?.textContent).toContain("bond2 BOND");
+    expect(canvas.style.getPropertyValue("--connection-gutter")).not.toBe("");
+
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", bond_group: "bond1" }, { id: "p2", bond_group: "bond1" }, { id: "p3", bond_group: "bond1" }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [
+          { id: "q1", bond_group: "bond2", uplink: { device: "a", port: "p1" } },
+          { id: "q2", bond_group: "bond2" }
+        ] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r" }] }
+      ]
+    });
+    await card.updateComplete;
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d"))
+      .toBe("M 90 220 V 140 H 310 V 120 H 130 V 60");
   });
 
   it("draws one responsive connection for reciprocal uplinks", async () => {

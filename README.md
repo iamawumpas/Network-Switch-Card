@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.7
+Version: 0.3.8
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.7 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.8 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -38,7 +38,7 @@ The build produces `dist/network-switch-card.js`, which can be installed using t
 
 The card fills its available section width and grows to fit its content. Legacy card-level `width` and `height` values are accepted but ignored. The card draws at least eight ports in the order they are listed in the editor or YAML. The switch chassis expands to fit the ports in one row when the available card width permits; otherwise, ports wrap into more rows. Port names are optional and blank by default; configured names appear above their sockets. Select a port to open its live details; close the dialog with its Close button or Escape. The managed switch's configured device width does not constrain its chassis. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
 
-In the visual editor, expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
+In the visual editor, expand or collapse each device section as needed, and expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
 Managed switches share a common 1U chassis height, expanding together if their contents need more space. Multiple devices stack vertically when any device has no configured position. Without connections, layouts where every device has an `x` or `y` position retain their manual positioning.
 
@@ -57,6 +57,8 @@ ports:
 ```
 
 Add both switches and their ports under `devices`. The optional existing `connections` list can also connect configured ports on different managed switches. Remove an uplink targeting a port or switch before deleting its target; connections in the `connections` list must be removed in YAML.
+
+To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. The ports are joined even without an uplink; a single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
 
 After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and left and right gaps. Gaps default to zero and add to normal port spacing; adjacent blocks' right and left gaps add together. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
 

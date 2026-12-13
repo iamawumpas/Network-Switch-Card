@@ -3,7 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { validateAndNormalizeConfig } from "./config";
 import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
 import { layoutSlots, layoutWidth } from "./port-layout";
-import { switchConnections } from "./connections";
+import { bondConnections, bondForPort, switchBonds, switchConnections, type BondGroup } from "./connections";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
@@ -30,6 +30,14 @@ interface ConnectionLine {
   occlusions: { x: number; y: number; width: number; height: number }[];
 }
 
+interface BondLine {
+  path: string;
+  color: string;
+  points: { x: number; y: number }[];
+  x: number;
+  y: number;
+}
+
 const CONNECTION_COLORS = ["#29b6f6", "#ffb300", "#ab47bc", "#26a69a"];
 const CONNECTION_EDGE_CLEARANCE = 10;
 const CONNECTION_LANE_GAP = 12;
@@ -40,6 +48,7 @@ export class NetworkSwitchCard extends LitElement {
   @state() private config?: NetworkSwitchCardConfig;
   @state() private actionError?: string;
   @state() private connectionLines: ConnectionLine[] = [];
+  @state() private bondLines: BondLine[] = [];
   private layoutObserver?: ResizeObserver;
   private layoutFrame?: number;
 
@@ -82,7 +91,7 @@ export class NetworkSwitchCard extends LitElement {
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll, .switch-heading, .speed-legend").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
-    this.renderRoot.querySelectorAll<HTMLElement>(".canvas-connected, .canvas-connected .device, .canvas-connected .ports-scroll").forEach((element) => {
+    this.renderRoot.querySelectorAll<HTMLElement>(".canvas-lines, .canvas-lines .device, .canvas-lines .ports-scroll").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
     this.resizeLayouts();
@@ -141,10 +150,12 @@ export class NetworkSwitchCard extends LitElement {
   };
 
   private updateConnectionLines = (): void => {
-    const canvas = this.renderRoot.querySelector<HTMLElement>(".canvas-connected");
-    const connections = this.config ? switchConnections(this.config) : [];
-    if (!canvas || !connections.length) {
+    const canvas = this.renderRoot.querySelector<HTMLElement>(".canvas-lines");
+    const bonds = this.config ? switchBonds(this.config) : [];
+    const connections = this.config ? bondConnections(switchConnections(this.config), bonds) : [];
+    if (!canvas || (!connections.length && !bonds.length)) {
       if (this.connectionLines.length) this.connectionLines = [];
+      if (this.bondLines.length) this.bondLines = [];
       return;
     }
 
@@ -155,14 +166,59 @@ export class NetworkSwitchCard extends LitElement {
       return [...(device?.querySelectorAll<HTMLElement>(".port-button[data-port-id]") ?? [])]
         .find((candidate) => candidate.dataset.portId === portId);
     };
-    const gapRoutes = new Map<number, number[]>();
+    const x = (value: number): number => value - canvasRect.left + canvas.scrollLeft - canvas.clientLeft;
+    const y = (value: number): number => value - canvasRect.top + canvas.scrollTop - canvas.clientTop;
+    const colorIndexes = new Map(bonds.map((bond, index) => [bond, index]));
+    // Connected BONDs share a color, including chains of switches.
+    for (let pass = 0; pass < bonds.length; pass++) {
+      for (const { from, to } of connections) {
+        const a = bondForPort(bonds, from);
+        const b = bondForPort(bonds, to);
+        if (a && b) {
+          const color = Math.min(colorIndexes.get(a)!, colorIndexes.get(b)!);
+          colorIndexes.set(a, color);
+          colorIndexes.set(b, color);
+        }
+      }
+    }
+    const geometry = new Map<BondGroup, BondLine>();
+    for (const bond of bonds) {
+      const points = bond.ports.flatMap((port) => {
+        const rect = findPort(bond.device, port)?.querySelector<SVGElement>(".port-socket")?.getBoundingClientRect();
+        return rect?.width && rect.height ? [{ x: x(rect.left + rect.width / 2), y: y(rect.top + rect.height / 2) }] : [];
+      });
+      if (points.length !== bond.ports.length) continue;
+      const centerX = (Math.min(...points.map((point) => point.x)) + Math.max(...points.map((point) => point.x))) / 2;
+      const centerY = (Math.min(...points.map((point) => point.y)) + Math.max(...points.map((point) => point.y))) / 2;
+      geometry.set(bond, {
+        x: centerX, y: centerY, points,
+        path: points.map((point) => `M ${point.x} ${point.y} V ${centerY} H ${centerX}`).join(" "),
+        color: CONNECTION_COLORS[colorIndexes.get(bond)! % CONNECTION_COLORS.length]
+      });
+    }
+    const bondLines = [...geometry.values()];
+    if (JSON.stringify(bondLines) !== JSON.stringify(this.bondLines)) this.bondLines = bondLines;
+    if (!connections.length) {
+      if (this.connectionLines.length) this.connectionLines = [];
+      return;
+    }
+    const gapRoutes = new Map<number, { index: number; side: "source" | "target"; deviceIndex: number }[]>();
     connections.forEach(({ from, to }, index) => {
       const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === from.device);
       const targetIndex = devices.findIndex((device) => device.dataset.deviceId === to.device);
       if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
       const gap = Math.min(sourceIndex, sourceIndex + Math.sign(targetIndex - sourceIndex));
-      gapRoutes.set(gap, [...(gapRoutes.get(gap) ?? []), index]);
+      gapRoutes.set(gap, [...(gapRoutes.get(gap) ?? []), { index, side: "source", deviceIndex: sourceIndex }]);
+      if (bondForPort(bonds, to)) {
+        const targetGap = Math.min(targetIndex, targetIndex + Math.sign(sourceIndex - targetIndex));
+        gapRoutes.set(targetGap, [...(gapRoutes.get(targetGap) ?? []), { index, side: "target", deviceIndex: targetIndex }]);
+      }
     });
+    for (const [gap, routes] of gapRoutes) {
+      if (routes.some((route) => route.side === "target")) {
+        routes.sort((a, b) => (a.deviceIndex === gap ? 0 : 1) - (b.deviceIndex === gap ? 0 : 1) || a.index - b.index);
+      }
+    }
     const maxTurns = Math.max(1, ...[...gapRoutes.values()].map((routes) => routes.length));
     const rowGap = maxTurns > 1 ? (maxTurns + 1) * CONNECTION_LANE_GAP : 12;
     const rightmostEdge = Math.max(...devices.map((device) =>
@@ -204,12 +260,15 @@ export class NetworkSwitchCard extends LitElement {
       const a = sourceSocket.getBoundingClientRect();
       const b = targetSocket.getBoundingClientRect();
       if (!a.width || !a.height || !b.width || !b.height) continue;
-      const x = (value: number): number => value - canvasRect.left + canvas.scrollLeft - canvas.clientLeft;
-      const y = (value: number): number => value - canvasRect.top + canvas.scrollTop - canvas.clientTop;
-      const startX = x(a.left + a.width / 2);
-      const startY = y(a.top + a.height / 2);
-      const endX = x(b.left + b.width / 2);
-      const endY = y(b.top + b.height / 2);
+      const sourceBond = bondForPort(bonds, from);
+      const targetBond = bondForPort(bonds, to);
+      const sourceGroup = sourceBond ? geometry.get(sourceBond) : undefined;
+      const targetGroup = targetBond ? geometry.get(targetBond) : undefined;
+      if ((sourceBond && !sourceGroup) || (targetBond && !targetGroup)) continue;
+      const startX = sourceGroup?.x ?? x(a.left + a.width / 2);
+      const startY = sourceGroup?.y ?? y(a.top + a.height / 2);
+      const endX = targetGroup?.x ?? x(b.left + b.width / 2);
+      const endY = targetGroup?.y ?? y(b.top + b.height / 2);
       const downward = targetIndex > sourceIndex;
       const sourceBox = (devices[sourceIndex].querySelector<HTMLElement>(".switch-chassis") ?? devices[sourceIndex]).getBoundingClientRect();
       const targetBox = (devices[targetIndex].querySelector<HTMLElement>(".switch-chassis") ?? devices[targetIndex]).getBoundingClientRect();
@@ -222,12 +281,25 @@ export class NetworkSwitchCard extends LitElement {
       const routes = gapRoutes.get(Math.min(sourceIndex, sourceIndex + (downward ? 1 : -1)))!;
       const gapTop = downward ? sourceBox.bottom : nextBox.bottom;
       const gapBottom = downward ? nextBox.top : sourceBox.top;
-      const turnY = y(gapTop + (gapBottom - gapTop) * (routes.indexOf(index) + 1) / (routes.length + 1));
-      const sourceGap = findLane(routeGap(sourceCell, a, sourceBox), startY, turnY);
-      const targetGap = findLane(routeGap(targetCell, b, targetBox), turnY, endY);
+      const turnY = y(gapTop + (gapBottom - gapTop) *
+        (routes.findIndex((route) => route.index === index && route.side === "source") + 1) / (routes.length + 1));
+      const sourceGap = sourceGroup ? startX : findLane(routeGap(sourceCell, a, sourceBox), startY, turnY);
+      const targetNeighbor = devices[targetIndex + (downward ? -1 : 1)];
+      const targetNeighborBox = (targetNeighbor.querySelector<HTMLElement>(".switch-chassis") ?? targetNeighbor).getBoundingClientRect();
+      const targetRoutes = gapRoutes.get(Math.min(targetIndex, targetIndex + (downward ? -1 : 1)));
+      const targetGapTop = downward ? targetNeighborBox.bottom : targetBox.bottom;
+      const targetGapBottom = downward ? targetBox.top : targetNeighborBox.top;
+      const targetTurnY = targetGroup && targetRoutes
+        ? y(targetGapTop + (targetGapBottom - targetGapTop) *
+          (targetRoutes.findIndex((route) => route.index === index && route.side === "target") + 1) / (targetRoutes.length + 1))
+        : endY;
+      const targetPreferred = routeGap(targetCell, b, targetBox);
+      const targetGap = findLane(sourceGroup || targetGroup
+        ? Math.max(targetPreferred, x(rightmostEdge + CONNECTION_EDGE_CLEARANCE))
+        : targetPreferred, turnY, targetTurnY);
       verticalSegments.push(
         { x: sourceGap, top: Math.min(startY, turnY), bottom: Math.max(startY, turnY) },
-        { x: targetGap, top: Math.min(turnY, endY), bottom: Math.max(turnY, endY) }
+        { x: targetGap, top: Math.min(turnY, targetTurnY), bottom: Math.max(turnY, targetTurnY) }
       );
       rightmostLane = Math.max(rightmostLane, sourceGap, targetGap);
       const occlusions = devices
@@ -238,8 +310,10 @@ export class NetworkSwitchCard extends LitElement {
         });
       lines.set(index, {
         startX, startY, endX, endY, occlusions,
-        path: `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
-        color: CONNECTION_COLORS[index % CONNECTION_COLORS.length],
+        path: sourceGroup || targetGroup
+          ? `M ${startX} ${startY}${sourceGroup ? "" : ` H ${sourceGap}`} V ${turnY} H ${targetGap} V ${targetTurnY} H ${endX}${targetGroup ? ` V ${endY}` : ""}`
+          : `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
+        color: sourceGroup?.color ?? targetGroup?.color ?? CONNECTION_COLORS[index % CONNECTION_COLORS.length],
         maskWidth: canvas.scrollWidth,
         maskHeight: canvas.scrollHeight
       });
@@ -507,7 +581,8 @@ export class NetworkSwitchCard extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.config) return html``;
-    const connections = switchConnections(this.config);
+    const bonds = switchBonds(this.config);
+    const connections = bondConnections(switchConnections(this.config), bonds);
     const connected = connections.length > 0;
     const devices = this.config.devices ?? [];
     const stacked = connected || (devices.length > 1 && devices.some((device) => device.x === undefined && device.y === undefined));
@@ -522,8 +597,8 @@ export class NetworkSwitchCard extends LitElement {
       <ha-card>
         ${this.config.title ? html`<h2>${this.config.title}</h2>` : null}
         ${this.actionError ? html`<p class="action-error" role="alert">${this.actionError}</p>` : null}
-        <div class="canvas ${stacked ? "canvas-stacked" : ""} ${connected ? "canvas-connected" : ""}" @scroll=${this.updateConnectionLines}>
-          ${connected ? svg`
+        <div class="canvas ${stacked ? "canvas-stacked" : ""} ${connected ? "canvas-connected" : ""} ${connected || bonds.length ? "canvas-lines" : ""}" @scroll=${this.updateConnectionLines}>
+          ${connected || bonds.length ? svg`
             <svg class="connection-lines" aria-hidden="true">
               <defs>
                 ${this.connectionLines.map((line, index) => svg`
@@ -533,6 +608,13 @@ export class NetworkSwitchCard extends LitElement {
                   </mask>
                 `)}
               </defs>
+              ${this.bondLines.map((line) => svg`
+                <g style=${`--connection-color:${line.color}`}>
+                  <path class="bond-line" d=${line.path}></path>
+                  <path class="connection-traffic" d=${line.path}></path>
+                  ${line.points.map((point) => svg`<circle cx=${point.x} cy=${point.y} r="3"></circle>`)}
+                </g>
+              `)}
               ${this.connectionLines.map((line, index) => svg`
                 <g style=${`--connection-color:${line.color}`} mask=${`url(#connection-mask-${index})`}>
                   <path class="connection-line" d=${line.path}></path>
@@ -544,7 +626,16 @@ export class NetworkSwitchCard extends LitElement {
             </svg>
           ` : null}
           ${connected ? html`<ul class="visually-hidden" aria-label="Switch connections">
-            ${connections.map(({ from, to }) => html`<li>${endpointLabel(from.device, from.port)} connected to ${endpointLabel(to.device, to.port)}</li>`)}
+            ${connections.map(({ from, to }) => {
+              const label = (endpoint: typeof from): string => {
+                const bond = bondForPort(bonds, endpoint);
+                return bond ? `${bond.name} BOND (${bond.ports.map((port) => endpointLabel(bond.device, port)).join(", ")})` : endpointLabel(endpoint.device, endpoint.port);
+              };
+              return html`<li>${label(from)} connected to ${label(to)}</li>`;
+            })}
+          </ul>` : null}
+          ${bonds.length ? html`<ul class="visually-hidden" aria-label="BOND groups">
+            ${bonds.map((bond) => html`<li>${bond.name} BOND: ${bond.ports.map((port) => endpointLabel(bond.device, port)).join(", ")}</li>`)}
           </ul>` : null}
           ${devices.map((device) => this.renderDevice(device))}
         </div>
@@ -562,7 +653,7 @@ export class NetworkSwitchCard extends LitElement {
     .canvas-connected { row-gap: var(--connection-row-gap, 12px); padding-right: min(var(--connection-gutter, 20px), 50%); }
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
-    .connection-line { stroke: var(--connection-color); stroke-width: 5; }
+    .connection-line, .bond-line { stroke: var(--connection-color); stroke-width: 5; }
     .connection-traffic { stroke: #fff; stroke-width: 2; stroke-dasharray: 4 14; animation: traffic-flow 0.8s linear infinite; }
     @keyframes traffic-flow { to { stroke-dashoffset: -18; } }
     @media (prefers-reduced-motion: reduce) { .connection-traffic { animation: none; } }

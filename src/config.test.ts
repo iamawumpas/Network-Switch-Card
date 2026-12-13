@@ -53,6 +53,17 @@ describe("validateAndNormalizeConfig", () => {
     expect(() => validateAndNormalizeConfig(config("on"))).toThrow("devices[0].ports[0].port_connected must be a Boolean");
   });
 
+  it("normalizes BOND group names and rejects invalid names", () => {
+    const config = (bond_group: unknown) => ({
+      type: "custom:network-switch-card",
+      devices: [{ id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p", bond_group }] }]
+    });
+    expect(validateAndNormalizeConfig(config(" bond1 ")).devices?.[0].ports?.[0].bond_group).toBe("bond1");
+    for (const value of [" ", false, 1]) {
+      expect(() => validateAndNormalizeConfig(config(value))).toThrow("bond_group must be a non-empty string");
+    }
+  });
+
   it("accepts Boolean full-width chassis settings and rejects other values", () => {
     const config = (value: unknown) => ({
       type: "custom:network-switch-card",

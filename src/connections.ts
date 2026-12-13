@@ -5,6 +5,42 @@ export interface SwitchConnection {
   to: NetworkEndpoint;
 }
 
+export interface BondGroup {
+  device: string;
+  name: string;
+  ports: string[];
+}
+
+export function switchBonds(config: NetworkSwitchCardConfig): BondGroup[] {
+  return (config.devices ?? []).flatMap((device) => {
+    if (device.type !== "managed_switch") return [];
+    const groups = new Map<string, string[]>();
+    for (const port of device.ports ?? []) {
+      if (port.bond_group) groups.set(port.bond_group, [...(groups.get(port.bond_group) ?? []), port.id]);
+    }
+    return [...groups].filter(([, ports]) => ports.length > 1)
+      .map(([name, ports]) => ({ device: device.id, name, ports }));
+  });
+}
+
+export function bondForPort(bonds: BondGroup[], endpoint: NetworkEndpoint): BondGroup | undefined {
+  return bonds.find((bond) => bond.device === endpoint.device && bond.ports.includes(endpoint.port));
+}
+
+export function bondConnections(connections: SwitchConnection[], bonds: BondGroup[]): SwitchConnection[] {
+  const seen = new Set<string>();
+  const endpointKey = (endpoint: NetworkEndpoint): string => {
+    const bond = bondForPort(bonds, endpoint);
+    return JSON.stringify(bond ? [endpoint.device, "bond", bond.name] : [endpoint.device, "port", endpoint.port]);
+  };
+  return connections.filter(({ from, to }) => {
+    const key = JSON.stringify([endpointKey(from), endpointKey(to)].sort());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function switchConnections(config: NetworkSwitchCardConfig): SwitchConnection[] {
   const devices = config.devices ?? [];
   const connections: SwitchConnection[] = [...(config.connections ?? [])];

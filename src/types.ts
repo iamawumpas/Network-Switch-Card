@@ -12,6 +12,7 @@ export interface PortLayoutBlock {
 export interface NetworkPortConfig {
   id: string;
   name?: string;
+  bond_group?: string;
   uplink?: { device?: string; port?: string };
   status_entity?: string;
   port_connected?: boolean;

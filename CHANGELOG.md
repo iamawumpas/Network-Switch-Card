@@ -1,3 +1,8 @@
+## 0.3.8
+
+- Added BOND groups to join ports visually and merge uplinks between the same groups.
+- Made device sections collapsible in the visual editor.
+
 ## 0.3.7
 
 - Added a per-port manual connection status, with configured link-status entities taking priority.

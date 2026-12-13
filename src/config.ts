@@ -70,6 +70,7 @@ function optionalSupportedSpeeds(record: Record<string, unknown>, key: string, c
 function parsePort(value: unknown, context: string): NetworkPortConfig {
   if (!isRecord(value)) throw new ConfigError(`${context} must be an object.`);
   const port: NetworkPortConfig = { ...value, id: requireString(value, "id", context) };
+  if (value.bond_group !== undefined) port.bond_group = requireString(value, "bond_group", context);
   if (value.uplink !== undefined) {
     if (!isRecord(value.uplink)) throw new ConfigError(`${context}.uplink must be an object.`);
     const device = optionalString(value.uplink, "device", `${context}.uplink`);
