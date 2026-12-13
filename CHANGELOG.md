@@ -1,3 +1,7 @@
+## 0.2.8
+
+- Balanced the switch chassis padding while keeping the speed key aligned with the lower port row when space permits.
+
 ## 0.2.7
 
 - Placed managed switch models alongside their names and made the switch chassis more compact.

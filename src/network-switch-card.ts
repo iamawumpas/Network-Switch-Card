@@ -76,7 +76,7 @@ export class NetworkSwitchCard extends LitElement {
         const rect = port.getBoundingClientRect();
         return key.left < rect.right && key.right > rect.left && key.top < rect.bottom && key.bottom > rect.top;
       });
-      if (key.top < area.top || key.bottom > area.bottom || key.left < area.left || key.right > area.right ||
+      if (key.top < area.top - 0.5 || key.bottom > area.bottom + 0.5 || key.left < area.left - 0.5 || key.right > area.right + 0.5 ||
           legend.scrollWidth > legend.clientWidth || overlapsPort) {
         legend.classList.remove("speed-legend-overlay");
       }
@@ -230,7 +230,7 @@ export class NetworkSwitchCard extends LitElement {
             ${ports.slice(offset).map((port, index) => this.renderPort(port, offset + index))}
           </div>
         ` : null}
-        <div class="speed-legend" aria-label="Supported link speeds" style=${speeds.size ? "padding:0 12px 2px" : ""}>
+        <div class="speed-legend" aria-label="Supported link speeds" style=${speeds.size ? "padding:0 var(--chassis-inset)" : ""}>
           ${SPEEDS.filter((speed) => speeds.has(speed.mbps)).map((speed) => html`
             <span class="legend-item"><span class="legend-dot" style=${`--speed-color:${speed.color}`}></span>${speed.label}</span>
           `)}
@@ -345,17 +345,17 @@ export class NetworkSwitchCard extends LitElement {
     .canvas { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
-    .switch-chassis { position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
-    .switch-heading { padding: 4px 12px 0; overflow-wrap: anywhere; }
+    .switch-chassis { --chassis-inset: 12px; position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
+    .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
     .speed-legend { display: flex; justify-content: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 3px 8px; font-size: 9px; line-height: 1.2; }
-    .speed-legend-overlay { position: absolute; bottom: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
+    .speed-legend-overlay { position: absolute; bottom: var(--chassis-inset); left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .switch-identity .device-kind { display: inline; margin: 0 0 0 8px; }
     .ports-scroll { overflow-x: auto; }
-    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px 2px; box-sizing: border-box; }
-    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px 2px; zoom: var(--layout-zoom, 1); }
+    .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px; box-sizing: border-box; }
+    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }
     .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }
     .layout-block-centered { grid-template-rows: auto auto; row-gap: 2px; align-self: center; }
     .layout-warning { padding: 8px; color: var(--secondary-text-color); font-size: 12px; }

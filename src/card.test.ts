@@ -632,7 +632,7 @@ describe("Home Assistant custom card integration", () => {
     const ports = viewport.querySelectorAll<HTMLElement>(".port-cell");
     Object.defineProperty(viewport, "clientWidth", { value: 320 });
     vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 100 }));
-    vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 88, width: 150, height: 12 }));
+    vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 88, width: 150, height: 12.0001 }));
     vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 20, width: 68, height: 50 }));
     vi.spyOn(ports[2], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 40 }));
     notify!([], {} as ResizeObserver);
