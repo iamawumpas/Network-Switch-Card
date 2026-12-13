@@ -1135,20 +1135,20 @@ describe("Home Assistant custom card integration", () => {
     const gapInputs = () => [...root.querySelectorAll(".layout-settings")].flatMap((settings) =>
       [...settings.querySelectorAll<HTMLInputElement>('input[type="number"]')].slice(1));
     expect(gapInputs().map((input) => input.value)).toEqual(["0", "0", "0", "0"]);
-    for (const [index, value] of [10, 15, 20, 25].entries()) {
+    for (const [index, value] of [150, 350, 240, 250].entries()) {
       const input = gapInputs()[index];
       input.value = String(value);
       input.dispatchEvent(new Event("change"));
       await editor.updateComplete;
     }
     expect(editor.config?.devices?.[0].port_layout).toMatchObject([
-      { gap_before: 10, gap_after: 15 }, { gap_before: 20, gap_after: 25 }
+      { gap_before: 150, gap_after: 350 }, { gap_before: 240, gap_after: 250 }
     ]);
     const preview = root.querySelectorAll<HTMLElement>(".preview-block");
-    expect(parseFloat(preview[0].style.marginLeft)).toBeCloseTo(10 * 32 / 68);
-    expect(parseFloat(preview[0].style.marginRight)).toBeCloseTo(15 * 32 / 68);
-    expect(parseFloat(preview[1].style.marginLeft)).toBeCloseTo(20 * 32 / 68);
-    expect(parseFloat(preview[1].style.marginRight)).toBeCloseTo(25 * 32 / 68);
+    expect(parseFloat(preview[0].style.marginLeft)).toBeCloseTo(150 * 32 / 68);
+    expect(parseFloat(preview[0].style.marginRight)).toBeCloseTo(350 * 32 / 68);
+    expect(parseFloat(preview[1].style.marginLeft)).toBeCloseTo(240 * 32 / 68);
+    expect(parseFloat(preview[1].style.marginRight)).toBeCloseTo(250 * 32 / 68);
 
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig(editor.config!);
@@ -1156,8 +1156,36 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     const blocks = card.shadowRoot!.querySelectorAll<HTMLElement>(".layout-block");
     expect([...blocks].map((block) => [block.style.marginLeft, block.style.marginRight]))
-      .toEqual([["10px", "15px"], ["20px", "25px"]]);
-    expect(card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!.dataset.layoutWidth).toBe("230");
+      .toEqual([["150px", "350px"], ["240px", "250px"]]);
+    expect(card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!.dataset.layoutWidth).toBe("1150");
+  });
+
+  it("scales large gaps together with all port groups", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", full_width_chassis: true,
+        port_layout: [
+          { type: "ethernet", rows: 2, columns: 4, numbering: "column", gap_before: 150 },
+          { type: "ethernet", rows: 2, columns: 4, numbering: "column", gap_before: 570 }
+        ]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const viewport = card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!;
+    const layout = viewport.querySelector<HTMLElement>(".layout-blocks")!;
+    expect(viewport.dataset.layoutWidth).toBe("1336");
+    Object.defineProperty(viewport, "clientWidth", { value: 668 });
+    await notifyResize(notify!);
+    expect(Number(layout.style.getPropertyValue("--layout-zoom"))).toBeCloseTo(0.5);
   });
 
   it("places names above ports and updates link and PoE indicators", async () => {

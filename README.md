@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.4
+Version: 0.3.5
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.4 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.5 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -69,7 +69,7 @@ port_layout:
   - { type: sfp, rows: 1, columns: 2, numbering: row, gap_before: 16, gap_after: 0 }
 ```
 
-Place `port_layout` under the managed switch, alongside `ports`. Each block's optional `gap_before` and `gap_after` add 0-100 pixels to its left and right respectively. Existing `gap_before` values are retained; all blocks now have normal port spacing between them.
+Place `port_layout` under the managed switch, alongside `ports`. Each block's optional `gap_before` and `gap_after` add non-negative whole-pixel spacing to its left and right respectively. Existing `gap_before` values are retained; all blocks have normal port spacing between them. The total layout width includes all port blocks and gaps, and scales down as a whole if it exceeds the available chassis width.
 
 Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
 

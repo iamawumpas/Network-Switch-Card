@@ -1,3 +1,7 @@
+## 0.3.5
+
+- Removed the 100-pixel limit on port group gaps, allowing more flexible placement across the chassis.
+
 ## 0.3.4
 
 - Added adjustable left and right gaps for every port group, with normal port spacing by default.

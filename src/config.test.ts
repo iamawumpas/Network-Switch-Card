@@ -85,8 +85,8 @@ describe("validateAndNormalizeConfig", () => {
 
   it("validates layout blocks and preserves their settings", () => {
     const port_layout = [
-      { type: "ethernet", rows: 2, columns: 4, numbering: "row", gap_before: 4, gap_after: 12 },
-      { type: "sfp", rows: 1, columns: 2, numbering: "column", gap_before: 16 },
+      { type: "ethernet", rows: 2, columns: 4, numbering: "row", gap_before: 150, gap_after: 300 },
+      { type: "sfp", rows: 1, columns: 2, numbering: "column", gap_before: 570 },
       { type: "sfp", rows: 1, columns: 1, numbering: "row" }
     ];
     const result = validateAndNormalizeConfig({
@@ -101,9 +101,10 @@ describe("validateAndNormalizeConfig", () => {
     { layout: [{ type: "ethernet", rows: 2, columns: 0, numbering: "row", gap_before: 0 }] },
     { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "other", gap_before: 0 }] },
     { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_before: -1 }] },
-    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: 101 }] },
+    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: -1 }] },
     { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: 1.5 }] },
-    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: "4" }] }
+    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: "4" }] },
+    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_after: Number.MAX_SAFE_INTEGER + 1 }] }
   ])("rejects invalid layout blocks", ({ layout: port_layout }) => {
     expect(() => validateAndNormalizeConfig({
       type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch", port_layout }]

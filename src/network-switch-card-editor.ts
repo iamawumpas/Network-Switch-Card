@@ -194,7 +194,7 @@ export class NetworkSwitchCardEditor extends LitElement {
                 </label>
                 ${([["gap_before", "Left gap (px)"], ["gap_after", "Right gap (px)"]] as const).map(([key, label]) => html`
                   <label><span>${label}</span>
-                    <input type="number" min="0" max="100" step="1" required .value=${String(block[key] ?? 0)}
+                    <input type="number" min="0" max=${Number.MAX_SAFE_INTEGER} step="1" required .value=${String(block[key] ?? 0)}
                       @change=${(event: Event) => {
                         const input = event.currentTarget as HTMLInputElement;
                         if (input.reportValidity()) this.updateBlock(deviceIndex, blockIndex, { [key]: input.valueAsNumber });

@@ -184,8 +184,8 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
       }
       for (const key of ["gap_before", "gap_after"] as const) {
         const gap = block[key];
-        if (gap !== undefined && (typeof gap !== "number" || !Number.isInteger(gap) || gap < 0 || gap > 100)) {
-          throw new ConfigError(`${location}.${key} must be a whole number from 0 to 100.`);
+        if (gap !== undefined && (typeof gap !== "number" || !Number.isSafeInteger(gap) || gap < 0)) {
+          throw new ConfigError(`${location}.${key} must be a non-negative whole number.`);
         }
       }
       return { ...block, type: block.type, rows: block.rows, columns: block.columns, numbering: block.numbering };
