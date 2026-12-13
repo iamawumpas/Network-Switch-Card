@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.2.5 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.2.6 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -40,6 +40,19 @@ The card fills its available section width and grows to fit its content. Legacy 
 
 In the visual editor, expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
+After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and the gap before it. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
+
+For example, two groups of 2×4 Ethernet ports followed by two SFP ports can be configured as:
+
+```yaml
+port_layout:
+  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 0 }
+  - { type: ethernet, rows: 2, columns: 4, numbering: row, gap_before: 16 }
+  - { type: sfp, rows: 1, columns: 2, numbering: row, gap_before: 16 }
+```
+
+Place `port_layout` under the managed switch, alongside `ports`. Its first block starts at the left; `gap_before` applies only to subsequent blocks, in pixels.
+
 Port names are limited to 15 characters, matching the usable NetBIOS name length. Use the short hostname without a domain or periods. Longer or domain-qualified names are rejected in YAML; the editor limits the length and flags periods. DNS hostnames can be longer, but this card deliberately uses the shorter limit for port names. Port IDs are unaffected.
 
 Enter the switch name and optional model manually or map `name_entity` and `model_entity`. If an entity is unavailable or missing, its manual value is used instead. The optional card title remains above the switches.
@@ -50,7 +63,7 @@ For link indicators, map an entity whose raw state is `on` for connected and `of
 
 Select the switch's supported speeds separately for main and SFP/uplink ports. Choose each port's speed group in the editor; ports default to the main group. These groups describe capabilities and do not determine the socket's physical type. The key shows the union of capabilities for configured ports, not the current negotiated speeds.
 
-An optional per-port `supported_speeds_entity` overrides its group's manual list. Its `supported_speeds` attribute must be a list, or its state must be a comma-separated list. Each value needs a bit-rate unit (for example `10 Mbit/s, 1 Gbit/s`); numeric values may instead use the entity's `unit_of_measurement`. If an entity is unavailable or invalid, the card reports this and uses its group's manual list. Older per-port `supported_speeds_mbps` values remain in use only while no switch-level list is configured for their group. The card also warns if a current speed contradicts the known capabilities. The colour palette is card-specific; physical switch LEDs vary by manufacturer.
+An optional per-port `supported_speeds_entity` overrides its group's manual list. Its `supported_speeds` attribute must be a list, or its state must be a comma-separated list. Each value needs a bit-rate unit (for example `10 Mbit/s, 1 Gbit/s`); numeric values may instead use the entity's `unit_of_measurement`. If an entity is unavailable or invalid, the card uses its group's manual list. Older per-port `supported_speeds_mbps` values remain in use only while no switch-level list is configured for their group. The colour palette is card-specific; physical switch LEDs vary by manufacturer.
 
 A port's current speed comes from `speed_entity`, or `speed_mbps` when no speed entity is configured. A configured but unavailable speed entity does not fall back to a potentially stale manual rate.
 

@@ -43,6 +43,29 @@ describe("validateAndNormalizeConfig", () => {
     expect(result.devices?.[0].ports?.[0].poe_power_entity).toBe("sensor.core_port_1_poe");
   });
 
+  it("validates layout blocks and preserves their settings", () => {
+    const port_layout = [
+      { type: "ethernet", rows: 2, columns: 4, numbering: "row", gap_before: 0 },
+      { type: "sfp", rows: 1, columns: 2, numbering: "column", gap_before: 16 }
+    ];
+    const result = validateAndNormalizeConfig({
+      type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch", port_layout }]
+    });
+    expect(result.devices?.[0].port_layout).toEqual(port_layout);
+  });
+
+  it.each([
+    { layout: [] },
+    { layout: [{ type: "ethernet", rows: 3, columns: 4, numbering: "row", gap_before: 0 }] },
+    { layout: [{ type: "ethernet", rows: 2, columns: 0, numbering: "row", gap_before: 0 }] },
+    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "other", gap_before: 0 }] },
+    { layout: [{ type: "sfp", rows: 1, columns: 2, numbering: "row", gap_before: -1 }] }
+  ])("rejects invalid layout blocks", ({ layout: port_layout }) => {
+    expect(() => validateAndNormalizeConfig({
+      type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch", port_layout }]
+    })).toThrow("port_layout");
+  });
+
   it("accepts a 15-character port name without restricting the port ID", () => {
     const result = validateAndNormalizeConfig({
       type: "custom:network-switch-card",

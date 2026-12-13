@@ -2,6 +2,7 @@ import type {
   NetworkConnectionConfig,
   NetworkDeviceConfig,
   NetworkPortConfig,
+  PortLayoutBlock,
   NetworkSwitchCardConfig
 } from "./types";
 import { SPEEDS } from "./speeds";
@@ -154,6 +155,31 @@ function parseDevice(value: unknown, context: string): NetworkDeviceConfig {
   if (value.ports !== undefined) {
     if (!Array.isArray(value.ports)) throw new ConfigError(`${context}.ports must be an array.`);
     device.ports = value.ports.map((port, index) => parsePort(port, `${context}.ports[${index}]`));
+  }
+  if (value.port_layout !== undefined) {
+    if (!Array.isArray(value.port_layout) || value.port_layout.length < 1 || value.port_layout.length > 16) {
+      throw new ConfigError(`${context}.port_layout must contain 1 to 16 blocks.`);
+    }
+    device.port_layout = value.port_layout.map((block, index): PortLayoutBlock => {
+      const location = `${context}.port_layout[${index}]`;
+      if (!isRecord(block)) throw new ConfigError(`${location} must be an object.`);
+      if (block.type !== "ethernet" && block.type !== "sfp") {
+        throw new ConfigError(`${location}.type must be ethernet or sfp.`);
+      }
+      if (typeof block.rows !== "number" || !Number.isInteger(block.rows) || (block.rows !== 1 && block.rows !== 2)) {
+        throw new ConfigError(`${location}.rows must be 1 or 2.`);
+      }
+      if (typeof block.columns !== "number" || !Number.isInteger(block.columns) || block.columns < 1 || block.columns > 48) {
+        throw new ConfigError(`${location}.columns must be a whole number from 1 to 48.`);
+      }
+      if (block.numbering !== "row" && block.numbering !== "column") {
+        throw new ConfigError(`${location}.numbering must be row or column.`);
+      }
+      if (typeof block.gap_before !== "number" || !Number.isInteger(block.gap_before) || block.gap_before < 0 || block.gap_before > 100) {
+        throw new ConfigError(`${location}.gap_before must be a whole number from 0 to 100.`);
+      }
+      return { ...block, type: block.type, rows: block.rows, columns: block.columns, numbering: block.numbering, gap_before: block.gap_before };
+    });
   }
   return device;
 }

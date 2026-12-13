@@ -1,7 +1,8 @@
-import { LitElement, css, html, svg, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { validateAndNormalizeConfig } from "./config";
 import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
+import { layoutSlots, layoutWidth } from "./port-layout";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
@@ -21,6 +22,47 @@ export class NetworkSwitchCard extends LitElement {
   @property({ attribute: false }) public hass?: HomeAssistant;
   @state() private config?: NetworkSwitchCardConfig;
   @state() private actionError?: string;
+  private layoutObserver?: ResizeObserver;
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    if (typeof ResizeObserver !== "undefined") {
+      this.layoutObserver = new ResizeObserver(this.resizeLayouts);
+    } else {
+      window.addEventListener("resize", this.resizeLayouts);
+    }
+    this.observeLayouts();
+  }
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.layoutObserver?.disconnect();
+    this.layoutObserver = undefined;
+    window.removeEventListener("resize", this.resizeLayouts);
+  }
+
+  protected updated(): void {
+    this.observeLayouts();
+  }
+
+  private observeLayouts(): void {
+    this.layoutObserver?.disconnect();
+    this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((element) => {
+      this.layoutObserver?.observe(element);
+    });
+    this.resizeLayouts();
+  }
+
+  private resizeLayouts = (): void => {
+    this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((viewport) => {
+      const width = Number(viewport.dataset.layoutWidth);
+      const layout = viewport.querySelector<HTMLElement>(".layout-blocks");
+      if (!layout || !width || !viewport.clientWidth) return;
+      const scale = Math.min(1, viewport.clientWidth / width);
+      layout.style.setProperty("--layout-zoom", String(scale));
+      layout.style.setProperty("--dialog-zoom", String(1 / scale));
+    });
+  };
 
   public setConfig(config: unknown): void {
     this.config = validateAndNormalizeConfig(config);
@@ -57,8 +99,9 @@ export class NetworkSwitchCard extends LitElement {
     const stateLabel = booleanState === undefined ? "Unknown or unavailable" : booleanState ? "On" : "Off";
 
     const managed = device.type === "managed_switch";
+    const width = device.port_layout ? layoutWidth(device.port_layout) + 2 : undefined;
     return html`
-      <div class="device ${device.type}" style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
+      <div class="device ${device.type}" style=${`margin-left:${device.x ?? 20}px;margin-top:${device.y ?? 20}px;${managed ? `min-height:${device.height ?? 100}px;--port-count:${Math.max(8, device.ports?.length ?? 0)};${width === undefined ? "" : `--layout-width:${width}px`}` : `width:${device.width ?? 220}px;height:${device.height ?? 100}px`}`}>
         ${isDumbSwitch && canControl ? html`
           <button
             class="toggle ${booleanState ? "on" : "off"}"
@@ -116,9 +159,15 @@ export class NetworkSwitchCard extends LitElement {
   private renderSwitch(device: NetworkDeviceConfig, title: string): TemplateResult {
     const ports = device.ports ?? [];
     const count = Math.max(8, ports.length);
+    const blocks = device.port_layout;
+    let offset = 0;
+    const layout = blocks?.map((block) => {
+      const slots = layoutSlots(block, offset);
+      offset += slots.length;
+      return { block, slots };
+    });
     const model = this.entityText(device.model_entity) ?? device.model;
     const speeds = new Set<number>();
-    const notices: string[] = [];
     for (const port of ports) {
       const groupSpeeds = port.speed_group === "uplink"
         ? device.uplink_supported_speeds_mbps
@@ -126,18 +175,8 @@ export class NetworkSwitchCard extends LitElement {
       const manual = groupSpeeds ?? port.supported_speeds_mbps ?? [];
       const entity = port.supported_speeds_entity ? this.hass?.states[port.supported_speeds_entity] : undefined;
       const detected = entity ? supportedSpeeds(entity) : undefined;
-      if (port.supported_speeds_entity && !detected) {
-        notices.push(`${port.name ?? port.id}: supported speeds entity unavailable or invalid${manual.length ? "; using manual speeds" : ""}.`);
-      } else if (!port.supported_speeds_entity && !manual.length) {
-        notices.push(`${port.name ?? port.id}: supported speeds not configured.`);
-      }
       const capabilities = detected ?? manual;
       for (const speed of capabilities) speeds.add(speed);
-      const currentSpeed = this.portSpeed(port);
-      if (capabilities.length && currentSpeed !== undefined && this.linkState(port) !== "Disconnected" &&
-        !capabilities.includes(currentSpeed)) {
-        notices.push(`${port.name ?? port.id}: current speed is not in its supported speeds.`);
-      }
     }
 
     return html`
@@ -152,24 +191,34 @@ export class NetworkSwitchCard extends LitElement {
             ${SPEEDS.filter((speed) => speeds.has(speed.mbps)).map((speed) => html`
               <span class="legend-item"><span class="legend-dot" style=${`--speed-color:${speed.color}`}></span>${speed.label}</span>
             `)}
-            ${notices.length ? html`
-              <details class="legend-notice">
-                <summary>${notices.length} capability warning${notices.length === 1 ? "" : "s"}</summary>
-                ${notices.map((notice) => html`<div>${notice}</div>`)}
-              </details>
-            ` : null}
           </div>
         </div>
-        <div class="ports-scroll">
+        <div class="ports-scroll" role="group" aria-label="Ports" data-layout-width=${blocks ? layoutWidth(blocks) : nothing}>
+          ${layout ? html`
+            <div class="layout-blocks">
+              ${layout.map(({ block, slots }, blockIndex) => html`
+                <div class="layout-block" style=${`grid-template-columns:repeat(${block.columns}, 68px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
+                  ${slots.map(({ index, row, column }) => this.renderPort(ports[index], index, block.type, row, column))}
+                </div>
+              `)}
+            </div>
+          ` : html`
+            <div class="ports-grid">
+              ${Array.from({ length: count }, (_, index) => this.renderPort(ports[index], index))}
+            </div>
+          `}
+        </div>
+        ${layout && ports.length > offset ? html`
+          <div class="layout-warning" role="status">Ports ${offset + 1}-${ports.length} do not fit the layout. Add or enlarge a block.</div>
           <div class="ports-grid">
-            ${Array.from({ length: count }, (_, index) => this.renderPort(ports[index], index))}
+            ${ports.slice(offset).map((port, index) => this.renderPort(port, offset + index))}
           </div>
-        </div>
+        ` : null}
       </div>
     `;
   }
 
-  private renderPort(port: NetworkPortConfig | undefined, index: number): TemplateResult {
+  private renderPort(port: NetworkPortConfig | undefined, index: number, type: "ethernet" | "sfp" = "ethernet", row?: number, column?: number): TemplateResult {
     const status = this.linkState(port);
     const led = status === "Connected" ? "connected" : status === "Disconnected" ? "disconnected" : "unknown";
     const poeEntity = port?.poe_status_entity;
@@ -185,7 +234,7 @@ export class NetworkSwitchCard extends LitElement {
       ? (speedEntity ? formatPortSpeed(speedEntity) : undefined) ?? this.entityValue(port.speed_entity)
       : "unknown");
     const speedLabel = port ? `, speed: ${status === "Disconnected" ? "unavailable (link down)" : speedText}` : "";
-    const label = `Port ${index + 1}${port?.name ? ` (${port.name})` : ""}: ${status}${speedLabel}${poeLabel}`;
+    const label = `Port ${index + 1}${port?.name ? ` (${port.name})` : ""}${type === "sfp" ? " (SFP)" : ""}: ${status}${speedLabel}${poeLabel}`;
     const portName = port?.name ?? "";
     const fields = port ? [
       ["PoE power", port.poe_power_entity],
@@ -197,14 +246,16 @@ export class NetworkSwitchCard extends LitElement {
       ["TX pkt", port.tx_packets_entity]
     ] as const : [];
     return html`
-      <div class="port-cell">
+      <div class="port-cell" style=${row === undefined || column === undefined ? "" : `grid-row:${row * 2 + 1} / span 2;grid-column:${column + 1}`}>
         <div class="port-name">${portName}</div>
         <button class="port-button" type="button" aria-label=${`${label}. Show details`}
           @click=${(event: Event) => (event.currentTarget as HTMLButtonElement).parentElement!.querySelector("dialog")!.showModal()}>
           <svg class="port-socket" viewBox="0 0 80 60" role="img" aria-label=${label}>
             <title>${label}</title>
             <rect x="6" y="5" width="68" height="48" rx="4" class="socket-frame"></rect>
-            <path d="M17 12 h46 v26 h-8 v8 h-30 v-8 h-8 z" class="port-inner"></path>
+            ${type === "sfp"
+              ? svg`<path d="M17 17 h46 v26 h-46 z" class="port-inner"></path><path d="M23 23 h34 v14 h-34 z" class="sfp-detail"></path>`
+              : svg`<path d="M17 12 h46 v26 h-8 v8 h-30 v-8 h-8 z" class="port-inner"></path>`}
             <circle cx="13" cy="12" r="4" class=${`port-led ${led}`}></circle>
             ${port ? svg`
               <circle cx="67" cy="12" r="4" class=${`speed-led ${speed ? "known" : "unknown"}`}
@@ -272,21 +323,24 @@ export class NetworkSwitchCard extends LitElement {
     h2 { margin: 0; padding: 16px 16px 8px; }
     .canvas { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
-    .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px); min-height: 64px; border: 0; padding: 0; background: transparent; }
-    .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); overflow: hidden; }
+    .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
+    .switch-chassis { border: 1px solid var(--divider-color, #777); border-radius: 6px; background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
     .switch-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
     .speed-legend { display: flex; justify-content: flex-end; align-content: flex-start; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; }
     .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
-    .legend-notice { flex-basis: 100%; color: var(--secondary-text-color); text-align: right; }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .ports-scroll { overflow-x: auto; }
     .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 12px var(--port-gap); padding: 8px; box-sizing: border-box; }
+    .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 4px; width: max-content; padding: 8px; zoom: var(--layout-zoom, 1); }
+    .layout-block { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; column-gap: var(--port-gap); align-content: start; }
+    .layout-warning { padding: 8px; color: var(--secondary-text-color); font-size: 12px; }
     .port-cell { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 4px; min-width: 0; text-align: center; font-size: 11px; overflow-wrap: anywhere; }
     .port-button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--primary-text-color, #fff); cursor: pointer; }
     .port-socket { display: block; width: 60px; max-width: 100%; height: auto; overflow: visible; }
     .socket-frame { fill: #202428; stroke: #777; }
     .port-inner { fill: #080a0b; stroke: #555; }
+    .sfp-detail { fill: none; stroke: #888; stroke-width: 1.5; }
     .port-led.connected { fill: var(--success-color, #43a047); }
     .port-led.disconnected { fill: var(--error-color, #db4437); }
     .port-led.unknown { fill: #8b9298; }
@@ -295,6 +349,7 @@ export class NetworkSwitchCard extends LitElement {
     .poe-symbol.active { fill: #fff; }
     .port-number { font-size: 11px; }
     .port-dialog { max-width: min(320px, 80vw); max-height: 80vh; border: 1px solid var(--divider-color, #777); border-radius: 8px; padding: 16px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #222); text-align: left; }
+    .layout-blocks .port-dialog { zoom: var(--dialog-zoom, 1); }
     .port-dialog::backdrop { background: rgb(0 0 0 / 50%); }
     .port-dialog h3 { margin: 0 0 12px; }
     .port-dialog form { margin-top: 16px; }

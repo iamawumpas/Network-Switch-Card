@@ -7,6 +7,7 @@ import type { NetworkSwitchCardConfig } from "./types";
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 describe("Home Assistant custom card integration", () => {
@@ -543,6 +544,119 @@ describe("Home Assistant custom card integration", () => {
     }
   });
 
+  it("renders grouped layouts in the requested order without losing unmapped ports", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch",
+        ports: Array.from({ length: 10 }, (_, index) => ({ id: `p${index}`, name: `Port${index + 1}` })),
+        port_layout: [
+          { type: "ethernet", rows: 2, columns: 2, numbering: "row", gap_before: 0 },
+          { type: "sfp", rows: 2, columns: 2, numbering: "column", gap_before: 24 }
+        ]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const blocks = card.shadowRoot!.querySelectorAll<HTMLElement>(".layout-block");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[1].style.marginLeft).toBe("24px");
+    const slots = blocks[1].querySelectorAll<HTMLElement>(".port-cell");
+    expect([...slots].map((slot) => slot.querySelector(".port-number")?.textContent?.trim())).toEqual(["5", "6", "7", "8"]);
+    expect([...slots].map((slot) => [slot.style.gridRow, slot.style.gridColumn]))
+      .toEqual([["1 / span 2", "1"], ["3 / span 2", "1"], ["1 / span 2", "2"], ["3 / span 2", "2"]]);
+    expect(slots[0].querySelector(".port-inner")?.getAttribute("d")).toContain("M17 17");
+    expect(slots[0].querySelector(".sfp-detail")).not.toBeNull();
+    expect(card.shadowRoot!.querySelector(".layout-warning")?.textContent).toContain("Ports 9-10");
+    expect(card.shadowRoot!.querySelectorAll(".port-cell")).toHaveLength(10);
+    expect(card.shadowRoot!.querySelectorAll(".port-name")[9].textContent).toBe("Port10");
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch", ports: [{ id: "p" }],
+        port_layout: [{ type: "ethernet", rows: 1, columns: 5, numbering: "row", gap_before: 0 }]
+      }]
+    });
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelectorAll(".port-cell")).toHaveLength(5);
+    expect(card.shadowRoot!.querySelector(".layout-warning")).toBeNull();
+  });
+
+  it("scales custom layouts as their available width changes and cleans up the observer", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = observe;
+      disconnect = disconnect;
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch",
+        port_layout: [{ type: "ethernet", rows: 2, columns: 4, numbering: "row", gap_before: 0 }]
+      }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const viewport = card.shadowRoot!.querySelector<HTMLElement>(".ports-scroll")!;
+    const layout = viewport.querySelector<HTMLElement>(".layout-blocks")!;
+    let width = 156;
+    Object.defineProperty(viewport, "clientWidth", { get: () => width });
+    expect(observe).toHaveBeenCalledWith(viewport);
+    notify!([], {} as ResizeObserver);
+    expect(Number(layout.style.getPropertyValue("--layout-zoom"))).toBeCloseTo(0.5);
+    expect(Number(layout.style.getPropertyValue("--dialog-zoom"))).toBeCloseTo(2);
+    width = 1000;
+    notify!([], {} as ResizeObserver);
+    expect(layout.style.getPropertyValue("--layout-zoom")).toBe("1");
+    card.remove();
+    expect(disconnect).toHaveBeenCalled();
+    observe.mockClear();
+    document.body.append(card);
+    expect(observe).toHaveBeenCalledWith(viewport);
+  });
+
+  it("edits and previews blocks after the port list without changing port mappings", async () => {
+    const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
+    const config: NetworkSwitchCardConfig = {
+      type: "custom:network-switch-card", devices: [{
+        id: "s", name: "Switch", type: "managed_switch",
+        ports: [{ id: "p", name: "Router", rx_entity: "sensor.rx" }]
+      }]
+    };
+    editor.setConfig(config);
+    document.body.append(editor);
+    editor.addEventListener("config-changed", (event) => {
+      editor.setConfig((event as CustomEvent<{ config: NetworkSwitchCardConfig }>).detail.config);
+    });
+    await editor.updateComplete;
+    const root = editor.shadowRoot!;
+    expect(root.querySelector(".port")!.compareDocumentPosition(root.querySelector(".port-layout")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    root.querySelector<HTMLButtonElement>(".custom-layout")!.click();
+    await editor.updateComplete;
+    expect(root.querySelectorAll(".preview-slot")).toHaveLength(8);
+    const settings = root.querySelector(".layout-settings")!;
+    const rows = [...settings.querySelectorAll<HTMLSelectElement>("select")][1];
+    rows.value = "2";
+    rows.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(root.querySelectorAll(".preview-slot")).toHaveLength(16);
+    root.querySelector<HTMLButtonElement>(".add-block")!.click();
+    await editor.updateComplete;
+    expect(root.querySelectorAll(".preview-block")).toHaveLength(2);
+    const type = root.querySelectorAll(".layout-settings")[1].querySelector<HTMLSelectElement>("select")!;
+    type.value = "sfp";
+    type.dispatchEvent(new Event("change"));
+    await editor.updateComplete;
+    expect(root.querySelectorAll(".preview-block")[1].classList.contains("sfp")).toBe(true);
+    expect(editor.config?.devices?.[0].ports).toEqual(config.devices?.[0].ports);
+    root.querySelector<HTMLButtonElement>('[aria-label="Move block 2 left"]')!.click();
+    await editor.updateComplete;
+    expect(root.querySelector(".preview-block")?.classList.contains("sfp")).toBe(true);
+  });
+
   it("places names above ports and updates link and PoE indicators", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
@@ -641,7 +755,7 @@ describe("Home Assistant custom card integration", () => {
     expect(ports[0].querySelector("svg")?.getAttribute("aria-label")).toContain("link down");
   });
 
-  it("uses supported-speed entities and explicitly reports a manual fallback", async () => {
+  it("uses supported-speed entities and falls back to manual capabilities", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
       type: "custom:network-switch-card",
@@ -657,11 +771,10 @@ describe("Home Assistant custom card integration", () => {
     const legend = card.shadowRoot!.querySelector(".speed-legend")!;
     expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
       .toEqual(["10 Mbs", "100 Mbs", "1 Gbs"]);
-    expect(legend.querySelector(".legend-notice")).toBeNull();
     card.hass = { ...card.hass!, states: { "sensor.capabilities": { state: "unavailable", attributes: {} } } };
     await card.updateComplete;
     expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim())).toEqual(["1 Gbs"]);
-    expect(legend.textContent).toContain("using manual speeds");
+    expect(legend.querySelector("details")).toBeNull();
   });
 
   it("does not infer capabilities or fall back to a stale manual rate when a speed entity is unavailable", async () => {
@@ -675,11 +788,11 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     expect(card.shadowRoot!.querySelector(".speed-led.unknown")).not.toBeNull();
     expect(card.shadowRoot!.querySelectorAll(".legend-item")).toHaveLength(0);
-    expect(card.shadowRoot!.querySelector(".legend-notice")?.textContent).toContain("not configured");
+    expect(card.shadowRoot!.querySelector(".speed-legend details")).toBeNull();
     expect(card.shadowRoot!.querySelector(".port-cell svg")?.getAttribute("aria-label")).toContain("speed: Unavailable");
   });
 
-  it("warns when the current speed contradicts known capabilities", async () => {
+  it("does not display capability warnings for inconsistent speeds", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
       type: "custom:network-switch-card", devices: [{ id: "s", name: "Switch", type: "managed_switch",
@@ -688,11 +801,11 @@ describe("Home Assistant custom card integration", () => {
     document.body.append(card);
     await card.updateComplete;
     const legend = card.shadowRoot!.querySelector(".speed-legend")!;
-    expect(legend.textContent).toContain("current speed is not in its supported speeds");
+    expect(legend.querySelector("details")).toBeNull();
     expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim())).toEqual(["1 Gbs"]);
   });
 
-  it("uses each port's switch-level speed group for the key and warnings", async () => {
+  it("uses each port's switch-level speed group for the key", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     card.setConfig({
       type: "custom:network-switch-card", devices: [{
@@ -708,8 +821,6 @@ describe("Home Assistant custom card integration", () => {
     const legend = card.shadowRoot!.querySelector(".speed-legend")!;
     expect([...legend.querySelectorAll(".legend-item")].map((item) => item.textContent?.trim()))
       .toEqual(["10 Mbs", "100 Mbs", "1 Gbs", "10 Gbs"]);
-    expect(legend.querySelector(".legend-notice")?.textContent).toContain("a: current speed is not in its supported speeds");
-    expect(legend.querySelector(".legend-notice")?.textContent).not.toContain("b: current speed");
   });
 
   it("preserves legacy port capabilities unless a switch-level group is configured", async () => {
@@ -726,7 +837,6 @@ describe("Home Assistant custom card integration", () => {
     card.setConfig({ type: "custom:network-switch-card", devices: [{ ...device, main_supported_speeds_mbps: [] }] });
     await card.updateComplete;
     expect(legend.querySelectorAll(".legend-item")).toHaveLength(0);
-    expect(legend.textContent).toContain("supported speeds not configured");
   });
 
   it("allows manual speed and capability selection in the editor", async () => {

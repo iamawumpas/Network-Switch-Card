@@ -1,5 +1,13 @@
 export type EntityAction = "toggle" | "turn_on" | "turn_off";
 
+export interface PortLayoutBlock {
+  type: "ethernet" | "sfp";
+  rows: number;
+  columns: number;
+  numbering: "row" | "column";
+  gap_before: number;
+}
+
 export interface NetworkPortConfig {
   id: string;
   name?: string;
@@ -41,6 +49,7 @@ export interface NetworkDeviceConfig {
   main_supported_speeds_mbps?: number[];
   uplink_supported_speeds_mbps?: number[];
   ports?: NetworkPortConfig[];
+  port_layout?: PortLayoutBlock[];
   boolean_value?: boolean;
   state_entity?: string;
   action_entity?: string;

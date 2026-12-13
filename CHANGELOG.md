@@ -1,3 +1,9 @@
+## 0.2.6
+
+- Added per-switch port layout blocks with Ethernet and SFP sockets, numbering options, spacing, and an editor preview.
+- Scaled custom layouts to fit the available width while preserving their arrangement.
+- Removed capability warnings and improved switch and port label contrast.
+
 ## 0.2.5
 
 - Made the card fill its available section width and grow to fit its contents, removing the manual card width and height controls.

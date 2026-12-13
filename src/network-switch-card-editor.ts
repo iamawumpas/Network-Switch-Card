@@ -2,8 +2,9 @@ import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { MAX_PORT_NAME_LENGTH } from "./config";
-import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
+import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig, PortLayoutBlock } from "./types";
 import { SPEEDS } from "./speeds";
+import { layoutSlots } from "./port-layout";
 import type { EditorHomeAssistant } from "./entity-input";
 import "./entity-input";
 
@@ -115,6 +116,113 @@ export class NetworkSwitchCardEditor extends LitElement {
 
   private textValue(event: Event): string {
     return (event.currentTarget as HTMLInputElement).value;
+  }
+
+  private updateBlock(deviceIndex: number, blockIndex: number, changes: Partial<PortLayoutBlock>): void {
+    const blocks = this.config?.devices?.[deviceIndex]?.port_layout;
+    if (!blocks) return;
+    this.updateDevice(deviceIndex, {
+      port_layout: blocks.map((block, index) => index === blockIndex ? { ...block, ...changes } : block)
+    });
+  }
+
+  private renderLayout(device: NetworkDeviceConfig, deviceIndex: number): TemplateResult {
+    const blocks = device.port_layout;
+    let offset = 0;
+    const preview = blocks?.map((block) => {
+      const slots = layoutSlots(block, offset);
+      offset += slots.length;
+      return { block, slots };
+    });
+    return html`
+      <div class="field-pair port-layout">
+        <strong>Port layout</strong>
+        <small>Arrange blocks from left to right. Slots use ports in the order listed above; the block type does not change speed groups or entity mappings.</small>
+        ${blocks ? html`
+          ${blocks.map((block, blockIndex) => html`
+            <div class="layout-settings">
+              <div class="heading">
+                <strong>Block ${blockIndex + 1}</strong>
+                <div class="layout-actions">
+                  <button type="button" aria-label=${`Move block ${blockIndex + 1} left`} ?disabled=${blockIndex === 0}
+                    @click=${() => {
+                      const reordered = [...blocks];
+                      [reordered[blockIndex - 1], reordered[blockIndex]] = [reordered[blockIndex], reordered[blockIndex - 1]];
+                      this.updateDevice(deviceIndex, { port_layout: reordered });
+                    }}>Left</button>
+                  <button type="button" aria-label=${`Move block ${blockIndex + 1} right`} ?disabled=${blockIndex === blocks.length - 1}
+                    @click=${() => {
+                      const reordered = [...blocks];
+                      [reordered[blockIndex], reordered[blockIndex + 1]] = [reordered[blockIndex + 1], reordered[blockIndex]];
+                      this.updateDevice(deviceIndex, { port_layout: reordered });
+                    }}>Right</button>
+                  <button type="button" aria-label=${`Remove block ${blockIndex + 1}`}
+                    @click=${() => this.updateDevice(deviceIndex, { port_layout: blocks.length === 1 ? undefined : blocks.filter((_, index) => index !== blockIndex) })}>Remove</button>
+                </div>
+              </div>
+              <div class="field-grid">
+                <label><span>Port type</span>
+                  <select .value=${block.type} @change=${(event: Event) => {
+                    const value = (event.currentTarget as HTMLSelectElement).value;
+                    if (value === "ethernet" || value === "sfp") this.updateBlock(deviceIndex, blockIndex, { type: value });
+                  }}><option value="ethernet">Ethernet</option><option value="sfp">SFP / uplink</option></select>
+                </label>
+                <label><span>Rows</span>
+                  <select .value=${String(block.rows)} @change=${(event: Event) =>
+                    this.updateBlock(deviceIndex, blockIndex, { rows: Number((event.currentTarget as HTMLSelectElement).value) })}>
+                    <option value="1">1</option><option value="2">2</option>
+                  </select>
+                </label>
+                <label><span>Ports per row</span>
+                  <input type="number" min="1" max="48" step="1" required .value=${String(block.columns)}
+                    @change=${(event: Event) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      if (input.reportValidity()) this.updateBlock(deviceIndex, blockIndex, { columns: input.valueAsNumber });
+                    }} />
+                </label>
+                <label><span>Numbering</span>
+                  <select .value=${block.numbering} @change=${(event: Event) => {
+                    const value = (event.currentTarget as HTMLSelectElement).value;
+                    if (value === "row" || value === "column") this.updateBlock(deviceIndex, blockIndex, { numbering: value });
+                  }}><option value="row">Across rows</option><option value="column">Down columns</option></select>
+                </label>
+                ${blockIndex ? html`<label><span>Gap before block (px)</span>
+                  <input type="number" min="0" max="100" step="1" required .value=${String(block.gap_before)}
+                    @change=${(event: Event) => {
+                      const input = event.currentTarget as HTMLInputElement;
+                      if (input.reportValidity()) this.updateBlock(deviceIndex, blockIndex, { gap_before: input.valueAsNumber });
+                    }} />
+                </label>` : null}
+              </div>
+            </div>
+          `)}
+          <div class="layout-actions">
+            <button type="button" class="add-block" ?disabled=${blocks.length >= 16}
+              @click=${() => this.updateDevice(deviceIndex, { port_layout: [...blocks, { type: "ethernet", rows: 1, columns: 1, numbering: "row", gap_before: 16 }] })}>Add block</button>
+            <button type="button" @click=${() => this.updateDevice(deviceIndex, { port_layout: undefined })}>Use automatic layout</button>
+          </div>
+          <strong>Layout preview</strong>
+          <div class="layout-preview-scroll" aria-label="Port layout preview">
+            <div class="layout-preview">
+              ${preview?.map(({ block, slots }, blockIndex) => html`
+                <div class="preview-block ${block.type}" aria-label=${`${block.type === "sfp" ? "SFP" : "Ethernet"} block ${blockIndex + 1}`}
+                  style=${`grid-template-columns:repeat(${block.columns}, 32px);margin-left:${blockIndex ? block.gap_before : 0}px`}>
+                  ${slots.map(({ index, row, column }) => html`<span class="preview-slot" style=${`grid-row:${row + 1};grid-column:${column + 1}`}
+                    title=${device.ports?.[index]?.name ?? `Port ${index + 1}`}>${index + 1}</span>`)}
+                </div>
+              `)}
+            </div>
+          </div>
+          ${device.ports && device.ports.length > offset
+            ? html`<small role="status">Ports ${offset + 1}-${device.ports.length} do not fit the layout and will appear separately. Add or enlarge a block.</small>` : null}
+        ` : html`
+          <small>Automatic layout is in use.</small>
+          <button type="button" class="custom-layout" @click=${() => this.updateDevice(deviceIndex, {
+            port_layout: [{ type: "ethernet", rows: 1, columns: Math.min(48, Math.max(8, device.ports?.length ?? 0)), numbering: "row", gap_before: 0 }]
+          })}>Design port layout</button>
+        `}
+      </div>
+    `;
   }
 
   private renderPort(device: NetworkDeviceConfig, deviceIndex: number, port: NetworkPortConfig, portIndex: number): TemplateResult {
@@ -321,6 +429,7 @@ export class NetworkSwitchCardEditor extends LitElement {
             </form>
           ` : null}
           ${repeat(device.ports ?? [], (port) => port.id, (port, portIndex) => this.renderPort(device, index, port, portIndex))}
+          ${this.renderLayout(device, index)}
         ` : null}
         ${device.type === "dumb_switch" ? html`
           <div class="field-pair">
@@ -388,6 +497,13 @@ export class NetworkSwitchCardEditor extends LitElement {
     .heading > div, .ports-heading > div { display: grid; gap: 3px; }
     .add-ports-form { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--divider-color, #777); border-radius: 6px; }
     .add-ports-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .layout-settings { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--divider-color, #777); border-radius: 6px; }
+    .layout-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .layout-preview-scroll { overflow-x: auto; }
+    .layout-preview { display: flex; width: max-content; }
+    .preview-block { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--divider-color, #777); border-radius: 4px; }
+    .preview-slot { display: grid; place-items: center; min-height: 28px; border: 1px solid var(--divider-color, #777); border-radius: 3px; }
+    .preview-block.sfp .preview-slot { border-radius: 0; border-style: double; }
     .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
     .field-contents { display: contents; }
     .field-pair { display: grid; gap: 6px; padding: 10px; border-inline-start: 2px solid var(--primary-color, #03a9f4); background: var(--card-background-color, transparent); }
