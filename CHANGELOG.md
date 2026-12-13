@@ -1,3 +1,7 @@
+## 0.3.2
+
+- Made managed switch chassis heights consistent for one- and two-row layouts, expanding together when needed to fit their contents.
+
 ## 0.3.1
 
 - Fixed unconnected devices overlapping by stacking them when positions are not configured.

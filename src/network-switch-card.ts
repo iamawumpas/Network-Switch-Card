@@ -39,13 +39,14 @@ export class NetworkSwitchCard extends LitElement {
   @state() private actionError?: string;
   @state() private connectionLines: ConnectionLine[] = [];
   private layoutObserver?: ResizeObserver;
+  private layoutFrame?: number;
 
   public connectedCallback(): void {
     super.connectedCallback();
     if (typeof ResizeObserver !== "undefined") {
-      this.layoutObserver = new ResizeObserver(this.resizeLayouts);
+      this.layoutObserver = new ResizeObserver(this.scheduleResizeLayouts);
     } else {
-      window.addEventListener("resize", this.resizeLayouts);
+      window.addEventListener("resize", this.scheduleResizeLayouts);
     }
     this.observeLayouts();
   }
@@ -54,19 +55,29 @@ export class NetworkSwitchCard extends LitElement {
     super.disconnectedCallback();
     this.layoutObserver?.disconnect();
     this.layoutObserver = undefined;
-    window.removeEventListener("resize", this.resizeLayouts);
+    window.removeEventListener("resize", this.scheduleResizeLayouts);
+    if (this.layoutFrame !== undefined) cancelAnimationFrame(this.layoutFrame);
+    this.layoutFrame = undefined;
   }
 
   protected updated(): void {
     this.observeLayouts();
   }
 
+  private scheduleResizeLayouts = (): void => {
+    if (this.layoutFrame !== undefined) return;
+    this.layoutFrame = requestAnimationFrame(() => {
+      this.layoutFrame = undefined;
+      this.resizeLayouts();
+    });
+  };
+
   private observeLayouts(): void {
     this.layoutObserver?.disconnect();
     this.renderRoot.querySelectorAll(".switch-heading-overlay, .ports-scroll-heading, .speed-legend-overlay").forEach((element) => {
       element.classList.remove("switch-heading-overlay", "ports-scroll-heading", "speed-legend-overlay");
     });
-    this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((element) => {
+    this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll, .switch-heading, .speed-legend").forEach((element) => {
       this.layoutObserver?.observe(element);
     });
     this.renderRoot.querySelectorAll<HTMLElement>(".canvas-connected, .canvas-connected .device, .canvas-connected .ports-scroll").forEach((element) => {
@@ -76,6 +87,8 @@ export class NetworkSwitchCard extends LitElement {
   }
 
   private resizeLayouts = (): void => {
+    const chassis = [...this.renderRoot.querySelectorAll<HTMLElement>(".switch-chassis")];
+    chassis.forEach((element) => element.style.removeProperty("--switch-unit-height"));
     this.renderRoot.querySelectorAll<HTMLElement>(".ports-scroll[data-layout-width]").forEach((viewport) => {
       const width = Number(viewport.dataset.layoutWidth);
       const layout = viewport.querySelector<HTMLElement>(".layout-blocks");
@@ -112,13 +125,16 @@ export class NetworkSwitchCard extends LitElement {
       // Use the space beside the lower row only when the unscaled key fits without covering ports.
       legend.classList.add("speed-legend-overlay");
       const area = viewport.getBoundingClientRect();
+      const chassisArea = viewport.parentElement!.getBoundingClientRect();
       const key = legend.getBoundingClientRect();
-      if (key.top < area.top - 0.5 || key.bottom > area.bottom + 0.5 || key.left < area.left - 0.5 || key.right > area.right + 0.5 ||
+      if (key.top < area.top - 0.5 || key.bottom > chassisArea.bottom + 0.5 || key.left < area.left - 0.5 || key.right > area.right + 0.5 ||
           legend.scrollWidth > legend.clientWidth || overlapsPort(key) ||
           (heading?.classList.contains("switch-heading-overlay") && overlaps(key, heading.getBoundingClientRect()))) {
         legend.classList.remove("speed-legend-overlay");
       }
     });
+    const height = Math.max(0, ...chassis.map((element) => element.getBoundingClientRect().height));
+    if (height) chassis.forEach((element) => element.style.setProperty("--switch-unit-height", `${height}px`));
     this.updateConnectionLines();
   };
 
@@ -499,7 +515,7 @@ export class NetworkSwitchCard extends LitElement {
     .connection-lines circle { fill: var(--card-background-color, #fff); stroke: var(--connection-color); stroke-width: 2; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
-    .switch-chassis { --chassis-inset: 12px; position: relative; border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
+    .switch-chassis { --chassis-inset: 12px; position: relative; display: flex; flex-direction: column; box-sizing: border-box; min-height: var(--switch-unit-height, 180px); border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
     .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
     .switch-heading-overlay { position: absolute; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .speed-legend { display: flex; justify-content: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 3px 8px; font-size: 9px; line-height: 1.2; }
@@ -508,7 +524,7 @@ export class NetworkSwitchCard extends LitElement {
     .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }
     .switch-identity .device-kind { display: inline; margin: 0 0 0 8px; }
-    .ports-scroll { overflow-x: auto; }
+    .ports-scroll { overflow-x: auto; margin-block: auto; }
     .ports-scroll-heading { padding-top: var(--chassis-inset); }
     .ports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--port-cell-width), 100%), 1fr)); gap: 4px var(--port-gap); padding: 0 8px; box-sizing: border-box; }
     .layout-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; row-gap: 2px; width: max-content; padding: 0 8px; zoom: var(--layout-zoom, 1); }

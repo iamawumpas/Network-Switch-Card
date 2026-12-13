@@ -10,6 +10,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function notifyResize(callback: ResizeObserverCallback): Promise<void> {
+  callback([], {} as ResizeObserver);
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 describe("Home Assistant custom card integration", () => {
   it("registers the card and exposes a functional editor contract", async () => {
     expect(customElements.get("network-switch-card")).toBe(NetworkSwitchCard);
@@ -94,6 +99,34 @@ describe("Home Assistant custom card integration", () => {
     });
     await card.updateComplete;
     expect(canvas.classList.contains("canvas-stacked")).toBe(true);
+  });
+
+  it("matches switch heights and shrinks them when content needs less space", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch" },
+        { id: "b", name: "B", type: "managed_switch" }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const chassis = card.shadowRoot!.querySelectorAll<HTMLElement>(".switch-chassis");
+    const first = vi.spyOn(chassis[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ height: 220 }));
+    vi.spyOn(chassis[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ height: 180 }));
+    await notifyResize(notify!);
+    expect([...chassis].map((element) => element.style.getPropertyValue("--switch-unit-height"))).toEqual(["220px", "220px"]);
+    first.mockReturnValue(DOMRect.fromRect({ height: 180 }));
+    await notifyResize(notify!);
+    expect([...chassis].map((element) => element.style.getPropertyValue("--switch-unit-height"))).toEqual(["180px", "180px"]);
   });
 
   it("generates an unused device ID after another device is removed", async () => {
@@ -549,7 +582,7 @@ describe("Home Assistant custom card integration", () => {
       .mockReturnValue(DOMRect.fromRect({ x: 10, y: 180, width: 300, height: 100 }));
     vi.spyOn(canvas.querySelector<HTMLElement>('[data-device-id="middle"]')!, "getBoundingClientRect")
       .mockReturnValue(DOMRect.fromRect({ x: 100, y: 120, width: 200, height: 40 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     await card.updateComplete;
     const paths = canvas.querySelectorAll(".connection-line");
     expect(paths).toHaveLength(1);
@@ -562,7 +595,7 @@ describe("Home Assistant custom card integration", () => {
     expect(canvas.querySelector(".visually-hidden")?.textContent).toContain("A, port 1 connected to B, port 1");
     vi.mocked(sockets[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 180, y: 195, width: 60, height: 40 }));
     vi.mocked(targetCell.getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 176, y: 180, width: 68, height: 80 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     await card.updateComplete;
     expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toBe("M 50 40 H 88 V 90 H 238 V 195 H 200");
     card.setConfig({
@@ -618,7 +651,7 @@ describe("Home Assistant custom card integration", () => {
       vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(box);
       vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(box);
     });
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     await card.updateComplete;
     const paths = [...root.querySelectorAll(".connection-line")].map((path) => path.getAttribute("d"));
     expect(paths[0]).toContain(" V 120 ");
@@ -878,14 +911,15 @@ describe("Home Assistant custom card integration", () => {
     const ports = viewport.querySelectorAll<HTMLElement>(".port-cell");
     Object.defineProperty(viewport, "clientWidth", { value: 320 });
     vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 100 }));
-    vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 88, width: 150, height: 12.0001 }));
+    vi.spyOn(viewport.parentElement!, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 110 }));
+    vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 90, width: 150, height: 12 }));
     vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 20, width: 68, height: 50 }));
     vi.spyOn(ports[2], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 40 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(legend.classList.contains("speed-legend-overlay")).toBe(true);
 
     vi.mocked(ports[2].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 60, width: 68, height: 40 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(legend.classList.contains("speed-legend-overlay")).toBe(false);
   });
 
@@ -917,12 +951,12 @@ describe("Home Assistant custom card integration", () => {
     vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 150, height: 30 }));
     vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 40, width: 68, height: 50 }));
     vi.spyOn(ports[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 12, width: 68, height: 40 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(heading.classList.contains("switch-heading-overlay")).toBe(true);
     expect(viewport.classList.contains("ports-scroll-heading")).toBe(true);
 
     vi.mocked(ports[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 12, width: 68, height: 40 }));
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(heading.classList.contains("switch-heading-overlay")).toBe(false);
     expect(viewport.classList.contains("ports-scroll-heading")).toBe(false);
   });
@@ -951,11 +985,11 @@ describe("Home Assistant custom card integration", () => {
     let width = 156;
     Object.defineProperty(viewport, "clientWidth", { get: () => width });
     expect(observe).toHaveBeenCalledWith(viewport);
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(Number(layout.style.getPropertyValue("--layout-zoom"))).toBeCloseTo(0.5);
     expect(Number(layout.style.getPropertyValue("--dialog-zoom"))).toBeCloseTo(2);
     width = 1000;
-    notify!([], {} as ResizeObserver);
+    await notifyResize(notify!);
     expect(layout.style.getPropertyValue("--layout-zoom")).toBe("1");
     card.remove();
     expect(disconnect).toHaveBeenCalled();
