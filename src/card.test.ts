@@ -706,6 +706,75 @@ describe("Home Assistant custom card integration", () => {
     expect(canvas.querySelector(".external-bond-line")?.getAttribute("d")).toBe("M 90 140 V 76 H 300");
   });
 
+  it("outlines adjacent BOND sockets in their connection color and updates on scroll", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "a", name: "A", type: "managed_switch", ports: [
+        { id: "p1", bond_group: "one" }, { id: "p2", bond_group: "one" },
+        { id: "p3" }, { id: "p4", bond_group: "one" },
+        { id: "p5", bond_group: "two" }, { id: "p6", bond_group: "two" },
+        { id: "p7", bond_group: "incomplete" }
+      ] }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    const viewport = canvas.querySelector<HTMLElement>(".ports-scroll")!;
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 10, y: 30, width: 400, height: 200 }));
+    const sockets = [...canvas.querySelectorAll<SVGElement>(".port-socket")];
+    sockets.forEach((socket, index) => {
+      vi.spyOn(socket, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({
+        x: 20 + (index < 5 ? index : index - 5) * 80,
+        y: index < 5 ? 50 : 130, width: 60, height: 40
+      }));
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const outlines = [...canvas.querySelectorAll<SVGRectElement>(".bond-outline")];
+    expect(outlines).toHaveLength(4);
+    const bounds = (outline: SVGRectElement): number[] =>
+      ["x", "y", "width", "height"].map((attribute) => Number(outline.getAttribute(attribute)));
+    [
+      [22.5, 51.333, 135, 36], [262.5, 51.333, 55, 36],
+      [342.5, 51.333, 55, 36], [22.5, 131.333, 55, 36]
+    ].forEach((expected, index) => bounds(outlines[index]).forEach((value, dimension) =>
+      expect(value).toBeCloseTo(expected[dimension], 2)));
+    const bondLines = [...canvas.querySelectorAll<SVGPathElement>(".bond-line")];
+    expect(outlines[0].parentElement).toBe(bondLines[0].parentElement);
+    expect(outlines[2].parentElement).toBe(bondLines[1].parentElement);
+    expect(outlines[0].getAttribute("clip-path")).toBe("url(#bond-clip-0-0)");
+    expect(canvas.querySelector("#bond-clip-0-0 rect")?.getAttribute("width")).toBe("400");
+    expect(canvas.querySelector(".connection-lines")?.getAttribute("aria-hidden")).toBe("true");
+
+    vi.mocked(sockets[0].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 0, y: 50, width: 60, height: 40 }));
+    vi.mocked(sockets[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 80, y: 50, width: 60, height: 40 }));
+    viewport.dispatchEvent(new Event("scroll"));
+    await card.updateComplete;
+    bounds(canvas.querySelector<SVGRectElement>(".bond-outline")!).forEach((value, index) =>
+      expect(value).toBeCloseTo([2.5, 51.333, 135, 36][index], 2));
+    vi.mocked(sockets[0].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 20, y: 50, width: 30, height: 20 }));
+    vi.mocked(sockets[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 60, y: 50, width: 30, height: 20 }));
+    await notifyResize(notify!);
+    await card.updateComplete;
+    bounds(canvas.querySelector<SVGRectElement>(".bond-outline")!).forEach((value, index) =>
+      expect(value).toBeCloseTo([21.25, 50.667, 67.5, 18][index], 2));
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "a", name: "A", type: "managed_switch", ports: [{ id: "p1", bond_group: "one" }, { id: "p2" }] }]
+    });
+    await card.updateComplete;
+    await card.updateComplete;
+    expect(canvas.querySelectorAll(".bond-outline")).toHaveLength(0);
+  });
+
   it("keeps switch uplinks and external BOND paths on separate turns", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
@@ -752,6 +821,9 @@ describe("Home Assistant custom card integration", () => {
     expect(color(".connection-line")).not.toBe(color(".external-bond-line"));
     expect([...canvas.querySelectorAll<HTMLElement>(".bond-line")]
       .map((line) => line.parentElement!.style.getPropertyValue("--connection-color")))
+      .toEqual([color(".connection-line"), color(".connection-line"), color(".external-bond-line")]);
+    expect([...canvas.querySelectorAll<HTMLElement>(".bond-outline")]
+      .map((outline) => outline.parentElement!.style.getPropertyValue("--connection-color")))
       .toEqual([color(".connection-line"), color(".connection-line"), color(".external-bond-line")]);
   });
 

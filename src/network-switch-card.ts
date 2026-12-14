@@ -34,6 +34,7 @@ interface BondLine {
   path: string;
   color: string;
   points: { x: number; y: number }[];
+  outlines: { x: number; y: number; width: number; height: number; clip?: { x: number; y: number; width: number; height: number } }[];
   x: number;
   y: number;
 }
@@ -216,15 +217,49 @@ export class NetworkSwitchCard extends LitElement {
     });
     const geometry = new Map<BondGroup, BondLine>();
     for (const bond of bonds) {
-      const points = bond.ports.flatMap((port) => {
-        const rect = findPort(bond.device, port)?.querySelector<SVGElement>(".port-socket")?.getBoundingClientRect();
-        return rect?.width && rect.height ? [{ x: x(rect.left + rect.width / 2), y: y(rect.top + rect.height / 2) }] : [];
+      const device = devices.find((candidate) => candidate.dataset.deviceId === bond.device);
+      const sockets = [...(device?.querySelectorAll<HTMLElement>(".port-button") ?? [])].flatMap((button) => {
+        const rect = button.querySelector<SVGElement>(".port-socket")?.getBoundingClientRect();
+        return rect?.width && rect.height ? [{ button, rect, viewport: button.closest<HTMLElement>(".ports-scroll") }] : [];
       });
+      const members = sockets.filter(({ button }) => button.dataset.portId && bond.ports.includes(button.dataset.portId));
+      const points = members.map(({ rect }) => ({ x: x(rect.left + rect.width / 2), y: y(rect.top + rect.height / 2) }));
       if (points.length !== bond.ports.length) continue;
       const centerX = (Math.min(...points.map((point) => point.x)) + Math.max(...points.map((point) => point.x))) / 2;
       const centerY = (Math.min(...points.map((point) => point.y)) + Math.max(...points.map((point) => point.y))) / 2;
+      const outlines: BondLine["outlines"] = [];
+      const remaining = [...sockets];
+      while (remaining.length) {
+        const first = remaining.shift()!;
+        const row = [first, ...remaining.filter((socket) => socket.viewport === first.viewport &&
+          Math.abs(socket.rect.top - first.rect.top) < 1 && Math.abs(socket.rect.height - first.rect.height) < 1)];
+        for (const socket of row.slice(1)) remaining.splice(remaining.indexOf(socket), 1);
+        row.sort((a, b) => a.rect.left - b.rect.left);
+        let run: typeof row = [];
+        const addOutline = (): void => {
+          if (!run.length) return;
+          // The socket frame occupies (6, 5) to (74, 53) in the 80 by 60 viewBox.
+          const left = Math.min(...run.map(({ rect }) => rect.left + rect.width * 6 / 80));
+          const top = Math.min(...run.map(({ rect }) => rect.top + rect.height * 5 / 60));
+          const right = Math.max(...run.map(({ rect }) => rect.left + rect.width * 74 / 80));
+          const bottom = Math.max(...run.map(({ rect }) => rect.top + rect.height * 53 / 60));
+          const padding = Math.min(2, run[0].rect.width / 30);
+          const viewport = run[0].viewport?.getBoundingClientRect();
+          outlines.push({
+            x: x(left - padding), y: y(top - padding), width: right - left + padding * 2, height: bottom - top + padding * 2,
+            ...(viewport?.width && viewport.height ? { clip: { x: x(viewport.left), y: y(viewport.top), width: viewport.width, height: viewport.height } } : {})
+          });
+          run = [];
+        };
+        for (const socket of row) {
+          if (members.includes(socket)) run.push(socket);
+          else addOutline();
+        }
+        addOutline();
+      }
       geometry.set(bond, {
         x: centerX, y: centerY, points,
+        outlines,
         path: points.map((point) => `M ${point.x} ${point.y} V ${centerY} H ${centerX}`).join(" "),
         color: componentColors.get(colorIndexes.get(bond)!)!
       });
@@ -686,6 +721,11 @@ export class NetworkSwitchCard extends LitElement {
           ${connected || bonds.length ? svg`
             <svg class="connection-lines" aria-hidden="true">
               <defs>
+                ${this.bondLines.map((line, lineIndex) => line.outlines.map((outline, outlineIndex) => outline.clip ? svg`
+                  <clipPath id=${`bond-clip-${lineIndex}-${outlineIndex}`} clipPathUnits="userSpaceOnUse">
+                    <rect x=${outline.clip.x} y=${outline.clip.y} width=${outline.clip.width} height=${outline.clip.height}></rect>
+                  </clipPath>
+                ` : null))}
                 ${this.connectionLines.map((line, index) => svg`
                   <mask id=${`connection-mask-${index}`} maskUnits="userSpaceOnUse" x="0" y="0" width=${line.maskWidth} height=${line.maskHeight}>
                     <rect width=${line.maskWidth} height=${line.maskHeight} fill="white"></rect>
@@ -699,8 +739,12 @@ export class NetworkSwitchCard extends LitElement {
                   </mask>
                 `)}
               </defs>
-              ${this.bondLines.map((line) => svg`
+              ${this.bondLines.map((line, lineIndex) => svg`
                 <g style=${`--connection-color:${line.color}`}>
+                  ${line.outlines.map((outline, outlineIndex) => svg`
+                    <rect class="bond-outline" x=${outline.x} y=${outline.y} width=${outline.width} height=${outline.height}
+                      rx="3" clip-path=${outline.clip ? `url(#bond-clip-${lineIndex}-${outlineIndex})` : nothing}></rect>
+                  `)}
                   <path class="bond-line" d=${line.path}></path>
                   <path class="connection-traffic" d=${line.path}></path>
                   ${line.points.map((point) => svg`<circle cx=${point.x} cy=${point.y} r="3"></circle>`)}
@@ -753,6 +797,7 @@ export class NetworkSwitchCard extends LitElement {
     .connection-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
     .connection-lines path { fill: none; stroke-linecap: round; }
     .connection-line, .bond-line, .external-bond-line { stroke: var(--connection-color); stroke-width: 5; }
+    .bond-outline { fill: none; stroke: var(--connection-color); stroke-width: 2; }
     .connection-traffic { stroke: #fff; stroke-width: 2; stroke-dasharray: 4 14; animation: traffic-flow 0.8s linear infinite; }
     @keyframes traffic-flow { to { stroke-dashoffset: -18; } }
     @media (prefers-reduced-motion: reduce) { .connection-traffic { animation: none; } }

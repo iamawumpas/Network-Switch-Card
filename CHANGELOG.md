@@ -1,3 +1,7 @@
+## 0.3.10
+
+- Outlined bonded ports using the colour of their connection.
+
 ## 0.3.9
 
 - Extended BOND connections to the card's right edge when no switch connection is configured.

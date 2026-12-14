@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.9
+Version: 0.3.10
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.9 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.10 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -58,7 +58,7 @@ ports:
 
 Add both switches and their ports under `devices`. The optional existing `connections` list can also connect configured ports on different managed switches. Remove an uplink targeting a port or switch before deleting its target; connections in the `connections` list must be removed in YAML.
 
-To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. A single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
+To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. BOND ports are outlined in their connection colour; separate rows or non-adjacent members have separate outlines. A single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
 
 When a BOND has no completed connection to another switch, its line automatically branches to the card's right edge. The card cannot distinguish an external device from an unconnected BOND. Once an uplink or YAML connection to another switch is configured, the line connects to that switch instead.
 
