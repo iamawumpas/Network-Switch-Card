@@ -1,3 +1,8 @@
+## 0.3.11
+
+- Reduced vertical spacing in switch chassis, keeping port labels close to the switch heading and speed key.
+- Made switch heights fit their contents on narrow cards while keeping switches aligned.
+
 ## 0.3.10
 
 - Outlined bonded ports using the colour of their connection.

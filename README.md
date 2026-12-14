@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.10
+Version: 0.3.11
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.10 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.11 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -40,9 +40,9 @@ The card fills its available section width and grows to fit its content. Legacy 
 
 In the visual editor, expand or collapse each device section as needed, and expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
-Managed switches share a common 1U chassis height, expanding together if their contents need more space. Multiple devices stack vertically when any device has no configured position. Without connections, layouts where every device has an `x` or `y` position retain their manual positioning.
+Managed switches share a content-sized chassis height, expanding together if their contents need more space. Multiple devices stack vertically when any device has no configured position. Without connections, layouts where every device has an `x` or `y` position retain their manual positioning.
 
-Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to use the 19-inch rack width at the card's 1U scale. It is off by default and shrinks to fit narrower sections.
+Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to use the card's 19-inch rack width. It is off by default and shrinks to fit narrower sections.
 
 To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers, routing outside chassis edges when needed, and stacks the devices vertically. Connections use separate channels where their routes would overlap and distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
 

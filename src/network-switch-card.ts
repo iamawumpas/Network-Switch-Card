@@ -139,6 +139,9 @@ export class NetworkSwitchCard extends LitElement {
         a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       const overlapsPort = (rect: DOMRect): boolean =>
         [...viewport.querySelectorAll<HTMLElement>(".port-cell")].some((port) => overlaps(rect, port.getBoundingClientRect()));
+      const portRects = (): DOMRect[] => [...viewport.querySelectorAll<HTMLElement>(".port-cell")]
+        .map((port) => port.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
 
       if (heading) {
         heading.classList.add("switch-heading-overlay");
@@ -146,7 +149,8 @@ export class NetworkSwitchCard extends LitElement {
         const area = viewport.getBoundingClientRect();
         const title = heading.getBoundingClientRect();
         if (title.left < area.left - 0.5 || title.right > area.right + 0.5 || title.bottom > area.bottom + 0.5 ||
-            heading.scrollWidth > heading.clientWidth || overlapsPort(title)) {
+            heading.scrollWidth > heading.clientWidth || overlapsPort(title) ||
+            portRects().some((port) => port.top < title.bottom - 0.5)) {
           heading.classList.remove("switch-heading-overlay");
           viewport.classList.remove("ports-scroll-heading");
         }
@@ -161,6 +165,7 @@ export class NetworkSwitchCard extends LitElement {
       const key = legend.getBoundingClientRect();
       if (key.top < area.top - 0.5 || key.bottom > chassisArea.bottom + 0.5 || key.left < area.left - 0.5 || key.right > area.right + 0.5 ||
           legend.scrollWidth > legend.clientWidth || overlapsPort(key) ||
+          portRects().some((port) => port.bottom > key.top + 0.5) ||
           (heading?.classList.contains("switch-heading-overlay") && overlaps(key, heading.getBoundingClientRect()))) {
         legend.classList.remove("speed-legend-overlay");
       }
@@ -805,11 +810,11 @@ export class NetworkSwitchCard extends LitElement {
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .managed_switch { --port-cell-width: 68px; --port-gap: 8px; max-width: var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)); min-height: 64px; border: 0; padding: 0; background: transparent; }
     .managed_switch.full-width-chassis { max-width: calc(180px * 10.857142857); }
-    .switch-chassis { --chassis-inset: 12px; position: relative; display: flex; flex-direction: column; box-sizing: border-box; min-height: var(--switch-unit-height, 180px); border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
-    .switch-heading { padding: var(--chassis-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
+    .switch-chassis { --chassis-inset: 12px; --chassis-vertical-inset: 4px; position: relative; display: flex; flex-direction: column; box-sizing: border-box; min-height: var(--switch-unit-height, 0px); border: 1px solid var(--divider-color, #777); border-radius: 6px; padding-bottom: var(--chassis-vertical-inset); background: var(--secondary-background-color, #40454a); color: var(--primary-text-color, #fff); overflow: hidden; }
+    .switch-heading { padding: var(--chassis-vertical-inset) var(--chassis-inset) 0; overflow-wrap: anywhere; }
     .switch-heading-overlay { position: absolute; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .speed-legend { display: flex; justify-content: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 3px 8px; font-size: 9px; line-height: 1.2; }
-    .speed-legend-overlay { position: absolute; bottom: var(--chassis-inset); left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
+    .speed-legend-overlay { position: absolute; bottom: var(--chassis-vertical-inset); left: 0; box-sizing: border-box; width: max-content; max-width: 100%; }
     .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--speed-color); }
     .device-kind { display: block; margin-top: 6px; color: var(--secondary-text-color); font-size: 12px; }

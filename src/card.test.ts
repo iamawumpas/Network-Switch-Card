@@ -1595,9 +1595,13 @@ describe("Home Assistant custom card integration", () => {
     vi.spyOn(viewport.parentElement!, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 110 }));
     vi.spyOn(legend, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 90, width: 150, height: 12 }));
     vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 20, width: 68, height: 50 }));
-    vi.spyOn(ports[2], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 40 }));
+    vi.spyOn(ports[2], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 30 }));
     await notifyResize(notify!);
     expect(legend.classList.contains("speed-legend-overlay")).toBe(true);
+
+    vi.mocked(ports[2].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 250, y: 60, width: 68, height: 40 }));
+    await notifyResize(notify!);
+    expect(legend.classList.contains("speed-legend-overlay")).toBe(false);
 
     vi.mocked(ports[2].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 60, width: 68, height: 40 }));
     await notifyResize(notify!);
@@ -1631,10 +1635,14 @@ describe("Home Assistant custom card integration", () => {
     vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 100 }));
     vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 150, height: 30 }));
     vi.spyOn(ports[0], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 40, width: 68, height: 50 }));
-    vi.spyOn(ports[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 12, width: 68, height: 40 }));
+    vi.spyOn(ports[1], "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 250, y: 30, width: 68, height: 40 }));
     await notifyResize(notify!);
     expect(heading.classList.contains("switch-heading-overlay")).toBe(true);
     expect(viewport.classList.contains("ports-scroll-heading")).toBe(true);
+
+    vi.mocked(ports[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 250, y: 12, width: 68, height: 40 }));
+    await notifyResize(notify!);
+    expect(heading.classList.contains("switch-heading-overlay")).toBe(false);
 
     vi.mocked(ports[1].getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ x: 100, y: 12, width: 68, height: 40 }));
     await notifyResize(notify!);
