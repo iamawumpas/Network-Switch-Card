@@ -1,3 +1,8 @@
+## 0.3.15
+
+- Made switch connections take shorter routes around chassis while reducing crossings and overlap where possible.
+- Preserved BOND connections and external BOND lines as the layout resizes.
+
 ## 0.3.14
 
 - Fixed overlapping connection lines, including uplinks and BOND paths in side-by-side layouts.

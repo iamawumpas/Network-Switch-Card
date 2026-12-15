@@ -4,6 +4,7 @@ import { NetworkSwitchCard } from "./network-switch-card";
 import type { NetworkSwitchCardEditor } from "./network-switch-card-editor";
 import type { NetworkSwitchCardEntityInput } from "./entity-input";
 import type { NetworkSwitchCardConfig } from "./types";
+import { parseRoute, routeCost, routeSegments } from "./routing";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -180,6 +181,23 @@ describe("Home Assistant custom card integration", () => {
     ]);
     expect(canvas.querySelector(".external-bond-line")?.getAttribute("d")).toBe("M 490 100 V 4 H 800");
     expect(canvas.style.getPropertyValue("--flow-row-gap")).toBe("48px");
+
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(400);
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const optimized = [...canvas.querySelectorAll(".connection-line")].map((line) => line.getAttribute("d")!);
+    const wrapped = parseRoute(optimized[1]);
+    expect(routeCost(wrapped, [])).toBeLessThan(700);
+    expect(wrapped[0]).toEqual({ x: 130, y: 100 });
+    expect(wrapped.at(-1)).toEqual({ x: 50, y: 260 });
+    expect(routeSegments(wrapped).some(({ from, to }) => from.y === to.y
+      ? from.y > 40 && from.y < 140 && Math.max(from.x, to.x) > 320 && Math.min(from.x, to.x) < 620
+      : from.x > 320 && from.x < 620 && Math.max(from.y, to.y) > 40 && Math.min(from.y, to.y) < 140)).toBe(false);
+    expect(canvas.querySelector(".external-bond-line")?.getAttribute("d")).toBe("M 490 100 V 4 H 800");
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect([...canvas.querySelectorAll(".connection-line")].map((line) => line.getAttribute("d"))).toEqual(optimized);
   });
 
   it("separates overlapping port exit lanes in side-by-side layouts", async () => {
@@ -996,6 +1014,16 @@ describe("Home Assistant custom card integration", () => {
     expect([...canvas.querySelectorAll<HTMLElement>(".bond-outline")]
       .map((outline) => outline.parentElement!.style.getPropertyValue("--connection-color")))
       .toEqual([color(".connection-line"), color(".connection-line"), color(".external-bond-line")]);
+
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(300);
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const path = parseRoute(canvas.querySelector(".connection-line")!.getAttribute("d")!);
+    expect(path[0]).toEqual({ x: 90, y: 100 });
+    expect(path.at(-1)).toEqual({ x: 90, y: 260 });
+    expect(routeCost(path, [])).toBeLessThan(250);
+    expect(canvas.querySelector(".external-bond-line")?.getAttribute("d")).toBe("M 250 260 V 185 H 400");
   });
 
   it("automatically switches between external paths and configured switch links", async () => {

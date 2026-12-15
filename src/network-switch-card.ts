@@ -4,6 +4,7 @@ import { validateAndNormalizeConfig } from "./config";
 import { SPEEDS, formatPortSpeed, speedInMbps, supportedSpeeds } from "./speeds";
 import { layoutSlots, layoutWidth } from "./port-layout";
 import { bondConnections, bondForPort, externalBondGroups, switchBonds, switchConnections, type BondGroup } from "./connections";
+import { parseRoute, routeCost, routeSegments, shortestRoute, type RouteAnchor, type RoutePoint, type RouteRect } from "./routing";
 import type { NetworkDeviceConfig, NetworkPortConfig, NetworkSwitchCardConfig } from "./types";
 import "./network-switch-card-editor";
 
@@ -72,6 +73,7 @@ export class NetworkSwitchCard extends LitElement {
   @state() private externalBondLines: ExternalBondLine[] = [];
   private layoutObserver?: ResizeObserver;
   private layoutFrame?: number;
+  private routeWarnings = new Set<string>();
 
   public connectedCallback(): void {
     super.connectedCallback();
@@ -359,6 +361,46 @@ export class NetworkSwitchCard extends LitElement {
       return overlapsSocket ? findLane(Math.max(lane, x(box.right + CONNECTION_EDGE_CLEARANCE)), start, end, owner) : lane;
     };
     const lines = new Map<number, ConnectionLine>();
+    const anchors = new Map<number, { starts: RouteAnchor[]; ends: RouteAnchor[] }>();
+    const routeBounds: RouteRect = {
+      left: 0, top: 0,
+      right: Math.max(canvas.scrollWidth, canvasRect.width),
+      bottom: Math.max(canvas.scrollHeight, canvasRect.height)
+    };
+    const routeObstacles = deviceBoxes.filter((box) => box.width > 0 && box.height > 0).map((box) => ({
+      left: x(box.left) - 6, top: y(box.top) - 6, right: x(box.right) + 6, bottom: y(box.bottom) + 6
+    }));
+    const intersectsRect = (a: RoutePoint, b: RoutePoint, rect: RouteRect): boolean => a.y === b.y
+      ? a.y > rect.top && a.y < rect.bottom && Math.max(a.x, b.x) > rect.left && Math.min(a.x, b.x) < rect.right
+      : a.x > rect.left && a.x < rect.right && Math.max(a.y, b.y) > rect.top && Math.min(a.y, b.y) < rect.bottom;
+    const portAnchors = (
+      device: HTMLElement, box: DOMRect, point: RoutePoint, lane: number, portId: string, bond?: BondGroup
+    ): RouteAnchor[] => {
+      const otherCells = [...device.querySelectorAll<HTMLElement>(".port-cell")].flatMap((cell) => {
+        const id = cell.querySelector<HTMLElement>(".port-button")?.dataset.portId;
+        if (id === portId || (id && bond?.ports.includes(id))) return [];
+        const rect = cell.getBoundingClientRect();
+        return rect.width && rect.height ? [{ left: x(rect.left), top: y(rect.top), right: x(rect.right), bottom: y(rect.bottom) }] : [];
+      });
+      const otherDevices = deviceBoxes.flatMap((other, index) => {
+        if (devices[index] === device || !other.width || !other.height) return [];
+        return [{ left: x(other.left) - 6, top: y(other.top) - 6, right: x(other.right) + 6, bottom: y(other.bottom) + 6 }];
+      });
+      const stubs: RoutePoint[][] = [
+        [point, { x: lane, y: point.y }, { x: lane, y: y(box.top) - 6 }],
+        [point, { x: lane, y: point.y }, { x: lane, y: y(box.bottom) + 6 }],
+        [point, { x: x(box.left) - 6, y: point.y }],
+        [point, { x: x(box.right) + 6, y: point.y }]
+      ];
+      return stubs.flatMap((stub) => {
+        const anchor = stub[stub.length - 1];
+        if (anchor.x < routeBounds.left || anchor.x > routeBounds.right ||
+            anchor.y < routeBounds.top || anchor.y > routeBounds.bottom) return [];
+        if (routeSegments(stub).some(({ from, to }) =>
+          [...otherCells, ...otherDevices].some((rect) => intersectsRect(from, to, rect)))) return [];
+        return [{ point: anchor, stub }];
+      });
+    };
     const orderedConnections = connections.map((connection, index) => {
       const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === connection.from.device);
       const targetIndex = devices.findIndex((device) => device.dataset.deviceId === connection.to.device);
@@ -397,6 +439,14 @@ export class NetworkSwitchCard extends LitElement {
         const gap = cell.getBoundingClientRect().right + 4 * Math.min(1, socket.width / 60);
         return x(gap > box.right - CONNECTION_EDGE_CLEARANCE ? Math.max(gap, box.right + CONNECTION_EDGE_CLEARANCE) : gap);
       };
+      if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+        anchors.set(index, {
+          starts: portAnchors(devices[sourceIndex], sourceBox, { x: startX, y: startY },
+            sourceGroup ? startX : routeGap(sourceCell, a, sourceBox), from.port, sourceBond),
+          ends: portAnchors(devices[targetIndex], targetBox, { x: endX, y: endY },
+            targetGroup ? endX : routeGap(targetCell, b, targetBox), to.port, targetBond)
+        });
+      }
       const occlusions = devices
         .filter((device) => device.dataset.deviceId !== from.device && device.dataset.deviceId !== to.device)
         .map((device) => {
@@ -523,6 +573,30 @@ export class NetworkSwitchCard extends LitElement {
     const columnGap = Math.max(12, (Math.max(1, ...endpointCounts.values()) - 1) * CONNECTION_LANE_GAP);
     const changedColumnGap = setSpacing("--flow-column-gap", columnGap);
     if (changedRowGap || changedGutter || changedTopGap || changedFlowTopGap || changedFlowRowGap || changedColumnGap) this.scheduleResizeLayouts();
+    for (const { index, connection } of orderedConnections) {
+      const line = lines.get(index);
+      const endpoints = anchors.get(index);
+      if (!line || !endpoints) continue;
+      const otherRoutes = [
+        ...[...lines].filter(([other]) => other !== index).flatMap(([, other]) => routeSegments(parseRoute(other.path))),
+        ...externalLines.flatMap((other) => routeSegments(parseRoute(other.path)))
+      ];
+      const points = shortestRoute(endpoints.starts, endpoints.ends, routeBounds, routeObstacles, otherRoutes);
+      const warning = `${connection.from.device}:${connection.from.port}-${connection.to.device}:${connection.to.port}`;
+      if (!points) {
+        if (!this.routeWarnings.has(warning)) {
+          console.warn(`Network Switch Card: no clear route for ${warning}; keeping the existing connection path.`);
+          this.routeWarnings.add(warning);
+        }
+        continue;
+      }
+      this.routeWarnings.delete(warning);
+      const current = parseRoute(line.path);
+      if (routeCost(points, otherRoutes) < routeCost(current, otherRoutes) - 0.5) {
+        line.path = `M ${points[0].x} ${points[0].y}` + points.slice(1).map((point, position) =>
+          point.x === points[position].x ? ` V ${point.y}` : ` H ${point.x}`).join("");
+      }
+    }
     const orderedLines = connections.flatMap((_, index) => {
       const line = lines.get(index);
       return line ? [line] : [];
