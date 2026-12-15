@@ -1,3 +1,7 @@
+## 0.3.12
+
+- Made the card background transparent while retaining the switch chassis colour.
+
 ## 0.3.11
 
 - Reduced vertical spacing in switch chassis, keeping port labels close to the switch heading and speed key.

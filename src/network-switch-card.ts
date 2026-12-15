@@ -791,8 +791,9 @@ export class NetworkSwitchCard extends LitElement {
 
   static styles = css`
     :host { display: block; }
+    ha-card { background: transparent; }
     h2 { margin: 0; padding: 16px 16px 8px; }
-    .canvas { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: var(--ha-card-background, var(--card-background-color, transparent)); }
+    .canvas { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; padding-bottom: 20px; background: transparent; }
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .canvas-stacked { row-gap: 12px; }
     .canvas-stacked .device { grid-area: auto; }
