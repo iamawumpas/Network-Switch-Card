@@ -71,7 +71,7 @@ describe("Home Assistant custom card integration", () => {
     expect(device.style.marginTop).toBe("40px");
   });
 
-  it("stacks unpositioned devices without an uplink and preserves manual layouts", async () => {
+  it("automatically arranges unpositioned devices and preserves manual layouts", async () => {
     const card = document.createElement("network-switch-card") as NetworkSwitchCard;
     const devices: NonNullable<NetworkSwitchCardConfig["devices"]> = [
       { id: "a", name: "Daribow", type: "managed_switch", ports: [{ id: "p" }] },
@@ -82,6 +82,7 @@ describe("Home Assistant custom card integration", () => {
     await card.updateComplete;
     const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
     expect(canvas.classList.contains("canvas-stacked")).toBe(true);
+    expect(canvas.classList.contains("canvas-flow")).toBe(true);
     expect(canvas.classList.contains("canvas-connected")).toBe(false);
     expect(canvas.querySelectorAll(".switch-chassis")).toHaveLength(2);
     expect(canvas.querySelector(".connection-lines")).toBeNull();
@@ -92,6 +93,7 @@ describe("Home Assistant custom card integration", () => {
     });
     await card.updateComplete;
     expect(canvas.classList.contains("canvas-stacked")).toBe(false);
+    expect(canvas.classList.contains("canvas-flow")).toBe(false);
 
     card.setConfig({
       type: "custom:network-switch-card",
@@ -99,6 +101,85 @@ describe("Home Assistant custom card integration", () => {
     });
     await card.updateComplete;
     expect(canvas.classList.contains("canvas-stacked")).toBe(true);
+  });
+
+  it("sizes chassis from physical layout slots and respects the full-width override", async () => {
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    const block = (columns: number) => [{ type: "ethernet" as const, rows: 1, columns, numbering: "row" as const }];
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "five", name: "Five", type: "managed_switch", port_layout: block(5), ports: [{ id: "p" }] },
+        { id: "eight", name: "Eight", type: "managed_switch", port_layout: block(8) },
+        { id: "sixteen", name: "Sixteen", type: "managed_switch", port_layout: block(16), ports: [{ id: "p" }] },
+        { id: "default", name: "Default", type: "managed_switch", ports: [{ id: "p" }] },
+        { id: "override", name: "Override", type: "managed_switch", port_layout: block(5), full_width_chassis: true },
+        { id: "twenty-four", name: "Twenty-four", type: "managed_switch", port_layout: block(24) },
+        { id: "forty-eight", name: "Forty-eight", type: "managed_switch", port_layout: [{ ...block(24)[0], rows: 2 }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const devices = [...card.shadowRoot!.querySelectorAll<HTMLElement>(".device")];
+    expect(devices.slice(0, 2).every((device) => device.classList.contains("half-width-chassis"))).toBe(true);
+    expect(devices[3].classList.contains("half-width-chassis")).toBe(true);
+    expect(devices[0].style.getPropertyValue("--chassis-width")).toBe(devices[1].style.getPropertyValue("--chassis-width"));
+    expect(devices[2].style.getPropertyValue("--chassis-width")).not.toBe(devices[0].style.getPropertyValue("--chassis-width"));
+    expect(devices.slice(5).every((device) =>
+      device.style.getPropertyValue("--chassis-width") === devices[2].style.getPropertyValue("--chassis-width"))).toBe(true);
+    expect(devices[4].classList.contains("full-width-chassis")).toBe(true);
+    expect(devices[4].classList.contains("half-width-chassis")).toBe(false);
+  });
+
+  it("routes side-by-side and wrapped uplinks without losing external BOND paths", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", uplink: { device: "c", port: "r1" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [
+          { id: "q1" }, { id: "q2", bond_group: "external" }, { id: "q3", bond_group: "external" }
+        ] },
+        { id: "c", name: "C", type: "managed_switch", ports: [{ id: "r1" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 800, height: 400 }));
+    const boxes = [
+      { x: 0, y: 40, width: 300, height: 100 },
+      { x: 320, y: 40, width: 300, height: 100 },
+      { x: 0, y: 200, width: 620, height: 100 }
+    ];
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect(boxes[index]));
+    });
+    const positions = [[20, 80], [100, 80], [340, 80], [420, 80], [500, 80], [20, 240]];
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect([...canvas.querySelectorAll(".connection-line")].map((line) => line.getAttribute("d"))).toEqual([
+      "M 50 100 H 84 V 28 H 404 V 100 H 370",
+      "M 130 100 H 164 V 16 H 642 V 176 H 84 V 260 H 50"
+    ]);
+    expect(canvas.querySelector(".external-bond-line")?.getAttribute("d")).toBe("M 490 100 V 4 H 800");
+    expect(canvas.style.getPropertyValue("--flow-row-gap")).toBe("48px");
   });
 
   it("independently collapses device settings without losing their state", async () => {
@@ -1227,7 +1308,7 @@ describe("Home Assistant custom card integration", () => {
       "M 270 40 H 310 V 130 H 310 V 200 H 270",
       "M 270 520 H 310 V 450 H 310 V 360 H 270"
     ]);
-    expect(canvas.style.getPropertyValue("--connection-gutter")).toBe("20px");
+    expect(canvas.style.getPropertyValue("--connection-gutter")).toBe("32px");
     expect(canvas.style.getPropertyValue("--connection-row-gap")).toBe("12px");
   });
 

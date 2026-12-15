@@ -1,3 +1,9 @@
+## 0.3.13
+
+- Arranged switches side by side when space allows, wrapping them on narrower cards.
+- Sized five- and eight-port switches at half rack width and switches with 16 or more ports at full rack width.
+- Preserved uplink and BOND connections across the responsive layout.
+
 ## 0.3.12
 
 - Made the card background transparent while retaining the switch chassis colour.

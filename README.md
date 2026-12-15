@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.12
+Version: 0.3.13
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.12 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.13 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -36,15 +36,15 @@ The build produces `dist/network-switch-card.js`, which can be installed using t
 
 ## Managed switches
 
-The card fills its available section width and grows to fit its content. Its background behind the switches is transparent. Legacy card-level `width` and `height` values are accepted but ignored. The card draws at least eight ports in the order they are listed in the editor or YAML. The switch chassis expands to fit the ports in one row when the available card width permits; otherwise, ports wrap into more rows. Port names are optional and blank by default; configured names appear above their sockets. Select a port to open its live details; close the dialog with its Close button or Escape. The managed switch's configured device width does not constrain its chassis. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
+The card fills its available section width and grows to fit its content. Its background behind the switches is transparent. Legacy card-level `width` and `height` values are accepted but ignored. Without a custom port layout, the card draws at least eight ports in the order they are listed in the editor or YAML; ports wrap when needed. A custom layout determines its number of sockets and scales to fit the available chassis width. Port names are optional and blank by default; configured names appear above their sockets. Select a port to open its live details; close the dialog with its Close button or Escape. The managed switch's configured device width does not constrain its chassis. The editor's **Add port** button asks how many ports to add (1-48 at a time); each receives a unique ID. Remove any connections referencing a port before deleting it.
 
 In the visual editor, expand or collapse each device section as needed, and expand a port to edit its entities. Type part of an entity's name or ID to find it in Home Assistant, then select a result; entity types are not filtered by field. You can also enter an entity ID manually. Entity and manual alternatives appear together with guidance on which value takes priority. For a dumb switch, a manual on/off state can be selected when no state entity is configured.
 
-Managed switches share a content-sized chassis height, expanding together if their contents need more space. Multiple devices stack vertically when any device has no configured position. Without connections, layouts where every device has an `x` or `y` position retain their manual positioning.
+Managed switches share a content-sized chassis height, expanding together if their contents need more space. Automatically positioned devices sit side by side when they fit and wrap onto additional rows when needed. Without connections, layouts where every device has an `x` or `y` position retain their manual positioning. Five- and eight-port switches use a half-rack chassis, and switches with 16 or more ports use a full-rack chassis. The socket count comes from the custom port layout, or from the configured ports (with at least eight displayed) when no layout is set. Both chassis sizes shrink to fit narrow cards.
 
-Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to use the card's 19-inch rack width. It is off by default and shrinks to fit narrower sections.
+Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to override its automatic size with the card's 19-inch rack width. It is off by default and shrinks to fit narrower sections.
 
-To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers, routing outside chassis edges when needed, and stacks the devices vertically. Connections use separate channels where their routes would overlap and distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
+To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers, routing outside chassis edges when needed, and arranges the devices automatically. Connections use separate channels where their routes would overlap and distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
 
 In YAML, an uplink uses the target device and port IDs:
 
