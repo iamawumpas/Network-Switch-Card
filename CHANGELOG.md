@@ -1,3 +1,7 @@
+## 0.3.14
+
+- Fixed overlapping connection lines, including uplinks and BOND paths in side-by-side layouts.
+
 ## 0.3.13
 
 - Arranged switches side by side when space allows, wrapping them on narrower cards.

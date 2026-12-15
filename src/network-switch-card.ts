@@ -286,6 +286,13 @@ export class NetworkSwitchCard extends LitElement {
     const sideBySide = canvas.classList.contains("canvas-flow") && deviceBoxes.some((a, index) =>
       a.width > 0 && a.height > 0 && deviceBoxes.slice(index + 1).some((b) =>
         b.width > 0 && b.height > 0 && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 0.5));
+    const sameFlowRow = (a: DOMRect, b: DOMRect): boolean =>
+      a.height > 0 && b.height > 0 && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 0.5;
+    const flowRowTop = (box: DOMRect): number =>
+      Math.min(box.top, ...deviceBoxes.filter((other) => sameFlowRow(box, other)).map((other) => other.top));
+    const flowExternalGroups = (box: DOMRect): BondGroup[] => [...externalByDevice]
+      .filter(([index]) => sameFlowRow(box, deviceBoxes[index]))
+      .flatMap(([, groups]) => groups);
     const gapRoutes = new Map<number, { index: number; side: "source" | "target" | "external"; deviceIndex: number }[]>();
     connections.forEach(({ from, to }, index) => {
       const sourceIndex = devices.findIndex((device) => device.dataset.deviceId === from.device);
@@ -323,19 +330,33 @@ export class NetworkSwitchCard extends LitElement {
     const maxTurns = Math.max(1, ...[...gapRoutes.values()].map((routes) => routes.length));
     const rowGap = maxTurns > 1 ? (maxTurns + 1) * CONNECTION_LANE_GAP : 12;
     const rightmostEdge = Math.max(...deviceBoxes.map((box) => box.right));
-    const verticalSegments: { x: number; top: number; bottom: number }[] = [];
-    const findLane = (preferred: number, start: number, end: number): number => {
+    const verticalSegments: { x: number; top: number; bottom: number; owner?: BondGroup }[] = [];
+    const findLane = (preferred: number, start: number, end: number, owner?: BondGroup): number => {
       const top = Math.min(start, end);
       const bottom = Math.max(start, end);
       let lane = preferred;
       for (;;) {
         const conflict = verticalSegments.find((segment) =>
+          (!owner || segment.owner !== owner) &&
           top <= segment.bottom + CONNECTION_LANE_GAP / 2 &&
           bottom >= segment.top - CONNECTION_LANE_GAP / 2 &&
           Math.abs(lane - segment.x) < CONNECTION_LANE_GAP - 0.001);
         if (!conflict) return lane;
         lane = conflict.x + CONNECTION_LANE_GAP;
       }
+    };
+    const reserveLane = (lane: number, start: number, end: number, owner?: BondGroup): void => {
+      verticalSegments.push({ x: lane, top: Math.min(start, end), bottom: Math.max(start, end), owner });
+    };
+    const findPortLane = (preferred: number, start: number, end: number, device: HTMLElement, box: DOMRect, owner?: BondGroup): number => {
+      const lane = findLane(preferred, start, end, owner);
+      if (Math.abs(lane - preferred) < 0.001) return lane;
+      const overlapsSocket = [...device.querySelectorAll<SVGElement>(".port-socket")].some((socket) => {
+        const rect = socket.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && lane > x(rect.left) && lane < x(rect.right) &&
+          Math.min(start, end) < y(rect.bottom) && Math.max(start, end) > y(rect.top);
+      });
+      return overlapsSocket ? findLane(Math.max(lane, x(box.right + CONNECTION_EDGE_CLEARANCE)), start, end, owner) : lane;
     };
     const lines = new Map<number, ConnectionLine>();
     const orderedConnections = connections.map((connection, index) => {
@@ -383,13 +404,18 @@ export class NetworkSwitchCard extends LitElement {
           return { x: x(box.left), y: y(box.top), width: box.width, height: box.height };
         });
       if (sideBySide) {
-        const sourceGap = sourceGroup ? startX : routeGap(sourceCell, a, sourceBox);
-        const targetGap = targetGroup ? endX : routeGap(targetCell, b, targetBox);
-        const sameRow = Math.min(sourceBox.bottom, targetBox.bottom) > Math.max(sourceBox.top, targetBox.top) + 0.5;
-        const sourceTurnY = y((sameRow ? Math.min(sourceBox.top, targetBox.top) : sourceBox.top) - (index + 1) * CONNECTION_LANE_GAP);
-        const targetTurnY = sameRow ? sourceTurnY : y(targetBox.top - (index + 1) * CONNECTION_LANE_GAP);
-        const lane = sameRow ? targetGap : x(rightmostEdge + CONNECTION_EDGE_CLEARANCE + index * CONNECTION_LANE_GAP);
-        if (!sameRow) rightmostLane = Math.max(rightmostLane, lane);
+        const sameRow = sameFlowRow(sourceBox, targetBox);
+        const sourceTurnY = y(flowRowTop(sourceBox) - (index + 1) * CONNECTION_LANE_GAP);
+        const targetTurnY = sameRow ? sourceTurnY : y(flowRowTop(targetBox) - (index + 1) * CONNECTION_LANE_GAP);
+        const sourceGap = findPortLane(sourceGroup ? startX : routeGap(sourceCell, a, sourceBox), startY, sourceTurnY, devices[sourceIndex], sourceBox, sourceBond);
+        const targetGap = findPortLane(targetGroup ? endX : routeGap(targetCell, b, targetBox), endY, targetTurnY, devices[targetIndex], targetBox, targetBond);
+        const lane = sameRow ? targetGap : findLane(
+          x(rightmostEdge + CONNECTION_EDGE_CLEARANCE + index * CONNECTION_LANE_GAP), sourceTurnY, targetTurnY
+        );
+        reserveLane(sourceGap, startY, sourceTurnY, sourceBond);
+        reserveLane(targetGap, targetTurnY, endY, targetBond);
+        if (!sameRow) reserveLane(lane, sourceTurnY, targetTurnY);
+        rightmostLane = Math.max(rightmostLane, sourceGap, targetGap, lane);
         lines.set(index, {
           startX, startY, endX, endY, occlusions,
           path: `M ${startX} ${startY} H ${sourceGap} V ${sourceTurnY}${sameRow ? "" : ` H ${lane} V ${targetTurnY}`} H ${targetGap} V ${endY} H ${endX}`,
@@ -405,7 +431,7 @@ export class NetworkSwitchCard extends LitElement {
       const gapBottom = downward ? nextBox.top : sourceBox.top;
       const turnY = y(gapTop + (gapBottom - gapTop) *
         (routes.findIndex((route) => route.index === index && route.side === "source") + 1) / (routes.length + 1));
-      const sourceGap = sourceGroup ? startX : findLane(routeGap(sourceCell, a, sourceBox), startY, turnY);
+      const sourceGap = findPortLane(sourceGroup ? startX : routeGap(sourceCell, a, sourceBox), startY, turnY, devices[sourceIndex], sourceBox, sourceBond);
       const targetNeighbor = devices[targetIndex + (downward ? -1 : 1)];
       const targetNeighborBox = (targetNeighbor.querySelector<HTMLElement>(".switch-chassis") ?? targetNeighbor).getBoundingClientRect();
       const targetRoutes = gapRoutes.get(Math.min(targetIndex, targetIndex + (downward ? -1 : 1)));
@@ -416,18 +442,19 @@ export class NetworkSwitchCard extends LitElement {
           (targetRoutes.findIndex((route) => route.index === index && route.side === "target") + 1) / (targetRoutes.length + 1))
         : endY;
       const targetPreferred = routeGap(targetCell, b, targetBox);
-      const targetGap = findLane(sourceGroup || targetGroup
-        ? Math.max(targetPreferred, x(rightmostEdge + CONNECTION_EDGE_CLEARANCE))
-        : targetPreferred, turnY, targetTurnY);
-      verticalSegments.push(
-        { x: sourceGap, top: Math.min(startY, turnY), bottom: Math.max(startY, turnY) },
-        { x: targetGap, top: Math.min(turnY, targetTurnY), bottom: Math.max(turnY, targetTurnY) }
-      );
-      rightmostLane = Math.max(rightmostLane, sourceGap, targetGap);
+      const targetLane = sourceGroup || targetGroup
+        ? Math.max(targetPreferred, x(rightmostEdge + CONNECTION_EDGE_CLEARANCE)) : targetPreferred;
+      const targetGap = targetGroup ? findLane(targetLane, turnY, targetTurnY)
+        : findPortLane(targetLane, turnY, targetTurnY, devices[targetIndex], targetBox);
+      const targetStem = targetGroup ? findPortLane(endX, targetTurnY, endY, devices[targetIndex], targetBox, targetBond) : endX;
+      reserveLane(sourceGap, startY, turnY, sourceBond);
+      reserveLane(targetGap, turnY, targetTurnY);
+      if (targetGroup) reserveLane(targetStem, targetTurnY, endY, targetBond);
+      rightmostLane = Math.max(rightmostLane, sourceGap, targetGap, targetStem);
       lines.set(index, {
         startX, startY, endX, endY, occlusions,
         path: sourceGroup || targetGroup
-          ? `M ${startX} ${startY}${sourceGroup ? "" : ` H ${sourceGap}`} V ${turnY} H ${targetGap} V ${targetTurnY} H ${endX}${targetGroup ? ` V ${endY}` : ""}`
+          ? `M ${startX} ${startY}${sourceGroup && sourceGap === startX ? "" : ` H ${sourceGap}`} V ${turnY} H ${targetGap} V ${targetTurnY} H ${targetStem}${targetGroup ? ` V ${endY}${targetStem === endX ? "" : ` H ${endX}`}` : ""}`
           : `M ${startX} ${startY} H ${sourceGap} V ${turnY} H ${targetGap} V ${endY} H ${endX}`,
         color: sourceGroup?.color ?? targetGroup?.color ?? independentColors.get(index)!,
         maskWidth: canvas.scrollWidth,
@@ -445,17 +472,21 @@ export class NetworkSwitchCard extends LitElement {
       for (const [groupIndex, bond] of groups.entries()) {
         const group = geometry.get(bond)!;
         const routeIndex = routes?.findIndex((route) => route.side === "external" && route.index === bonds.indexOf(bond));
+        const rowGroups = sideBySide ? flowExternalGroups(box) : [];
         const turnY = sideBySide
-          ? y(box.top - (connections.length + groups.length - groupIndex) * CONNECTION_LANE_GAP)
+          ? y(flowRowTop(box) - (connections.length + rowGroups.length - rowGroups.indexOf(bond)) * CONNECTION_LANE_GAP)
           : routes && previousBox && routeIndex !== undefined && routeIndex >= 0
           ? y(previousBox.bottom + (box.top - previousBox.bottom) * (routeIndex + 1) / (routes.length + 1))
           : y(box.top) - (groups.length - groupIndex) * CONNECTION_LANE_GAP;
+        const lane = findPortLane(group.x, group.y, turnY, device, box, bond);
+        reserveLane(lane, group.y, turnY, bond);
+        rightmostLane = Math.max(rightmostLane, lane);
         const occlusions = devices.filter((other) => other !== device).map((other) => {
           const rect = (other.querySelector<HTMLElement>(".switch-chassis") ?? other).getBoundingClientRect();
           return { x: x(rect.left), y: y(rect.top), width: rect.width, height: rect.height };
         });
         externalLines.push({
-          path: `M ${group.x} ${group.y} V ${turnY} H ${x(canvasRect.right - canvas.clientLeft)}`,
+          path: `M ${group.x} ${group.y}${lane === group.x ? "" : ` H ${lane}`} V ${turnY} H ${x(canvasRect.right - canvas.clientLeft)}`,
           color: group.color, occlusions, maskWidth: canvas.scrollWidth, maskHeight: canvas.scrollHeight
         });
       }
@@ -476,11 +507,22 @@ export class NetworkSwitchCard extends LitElement {
     const topGap = externalBonds.length ? (Math.max(1, ...[...externalByDevice.values()].map((groups) => groups.length)) + 1) * CONNECTION_LANE_GAP : 0;
     const changedTopGap = setSpacing("--external-top-gap", topGap);
     const flowGap = sideBySide
-      ? (connections.length + Math.max(0, ...[...externalByDevice.values()].map((groups) => groups.length)) + 1) * CONNECTION_LANE_GAP
+      ? (connections.length + Math.max(0, ...deviceBoxes.map((box) => flowExternalGroups(box).length)) + 1) * CONNECTION_LANE_GAP
       : 0;
     const changedFlowTopGap = setSpacing("--flow-top-gap", flowGap);
     const changedFlowRowGap = setSpacing("--flow-row-gap", flowGap);
-    if (changedRowGap || changedGutter || changedTopGap || changedFlowTopGap || changedFlowRowGap) this.scheduleResizeLayouts();
+    const endpointCounts = new Map<string, number>();
+    for (const { from, to } of connections) {
+      for (const endpoint of [from, to]) {
+        endpointCounts.set(endpoint.device, (endpointCounts.get(endpoint.device) ?? 0) + 1);
+      }
+    }
+    for (const bond of externalBonds) {
+      endpointCounts.set(bond.device, (endpointCounts.get(bond.device) ?? 0) + 1);
+    }
+    const columnGap = Math.max(12, (Math.max(1, ...endpointCounts.values()) - 1) * CONNECTION_LANE_GAP);
+    const changedColumnGap = setSpacing("--flow-column-gap", columnGap);
+    if (changedRowGap || changedGutter || changedTopGap || changedFlowTopGap || changedFlowRowGap || changedColumnGap) this.scheduleResizeLayouts();
     const orderedLines = connections.flatMap((_, index) => {
       const line = lines.get(index);
       return line ? [line] : [];
@@ -831,10 +873,10 @@ export class NetworkSwitchCard extends LitElement {
     .device { grid-area: 1 / 1; align-self: start; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; padding: 12px; background: var(--card-background-color); }
     .canvas-stacked { row-gap: 12px; }
     .canvas-stacked .device { grid-area: auto; }
-    .canvas-flow { display: flex; flex-wrap: wrap; column-gap: 12px; padding-top: var(--flow-top-gap, 0px); }
+    .canvas-flow { display: flex; flex-wrap: wrap; column-gap: var(--flow-column-gap, 12px); padding-top: var(--flow-top-gap, 0px); }
     .canvas-flow .device { flex: 0 0 auto; max-width: calc(100% - var(--device-offset-x)); }
     .canvas-flow .managed_switch { width: min(var(--chassis-width, var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px))), calc(100% - var(--device-offset-x))); }
-    .canvas-flow .managed_switch.half-width-chassis { width: min(var(--chassis-width), calc(100% - var(--device-offset-x)), max(var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)), calc(50% - var(--device-offset-x) - 6px))); }
+    .canvas-flow .managed_switch.half-width-chassis { width: min(var(--chassis-width), calc(100% - var(--device-offset-x)), max(var(--layout-width, calc(var(--port-count) * (var(--port-cell-width) + var(--port-gap)) + 10px)), calc(50% - var(--device-offset-x) - var(--flow-column-gap, 12px) / 2))); }
     .canvas-flow .managed_switch.full-width-chassis { width: min(calc(180px * 10.857142857), calc(100% - var(--device-offset-x))); }
     .canvas-external { padding-top: var(--external-top-gap, 0px); }
     .canvas-flow.canvas-external { padding-top: max(var(--external-top-gap, 0px), var(--flow-top-gap, 0px)); }

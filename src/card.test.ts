@@ -182,6 +182,96 @@ describe("Home Assistant custom card integration", () => {
     expect(canvas.style.getPropertyValue("--flow-row-gap")).toBe("48px");
   });
 
+  it("separates overlapping port exit lanes in side-by-side layouts", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", uplink: { device: "b", port: "q2" } }, { id: "p3" }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q1" }, { id: "q2" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 800, height: 300 }));
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: index * 380, y: 40, width: 300, height: 160 })
+      );
+    });
+    const positions = [[100, 80], [100, 140], [168, 80], [480, 80], [480, 140]];
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const paths = [...canvas.querySelectorAll(".connection-line")].map((line) => line.getAttribute("d")!);
+    const exits = paths.map((path) => [...path.matchAll(/H ([\d.]+) V/g)].map((match) => Number(match[1])));
+    expect(exits).toHaveLength(2);
+    expect(Math.abs(exits[0][0] - exits[1][0])).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(exits[0][1] - exits[1][1])).toBeGreaterThanOrEqual(12);
+    expect(exits[1][0]).toBeGreaterThanOrEqual(310);
+  });
+
+  it("separates an external BOND stem from an overlapping uplink", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", bond_group: "external" }, { id: "p3", bond_group: "external" }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [
+          { id: "q1" }, { id: "q2", bond_group: "other" }, { id: "q3", bond_group: "other" }
+        ] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 800, height: 300 }));
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: index * 380, y: 40, width: 300, height: 160 })
+      );
+    });
+    const positions = [[100, 140], [60, 80], [208, 80], [480, 140], [420, 80], [568, 80]];
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")?.getAttribute("d")).toContain("H 164 V 28");
+    expect([...canvas.querySelectorAll(".external-bond-line")].map((line) => line.getAttribute("d"))).toEqual([
+      "M 164 100 H 176 V 4 H 800", "M 524 100 V 16 H 800"
+    ]);
+  });
+
   it("independently collapses device settings without losing their state", async () => {
     const editor = await NetworkSwitchCard.getConfigElement() as NetworkSwitchCardEditor;
     document.body.append(editor);
