@@ -1,3 +1,7 @@
+## 0.3.16
+
+- Fixed connection routes crossing switch chassis instead of exiting near the connected port.
+
 ## 0.3.15
 
 - Made switch connections take shorter routes around chassis while reducing crossings and overlap where possible.

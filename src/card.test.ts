@@ -200,6 +200,59 @@ describe("Home Assistant custom card integration", () => {
     expect([...canvas.querySelectorAll(".connection-line")].map((line) => line.getAttribute("d"))).toEqual(optimized);
   });
 
+  it.each([false, true])("leaves a port near its socket instead of crossing its chassis (reverse: %s)", async (reverse) => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p10", ...(!reverse ? { uplink: { device: "b", port: "q7" } } : {}) }, { id: "p1" }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [
+          { id: "q7", ...(reverse ? { uplink: { device: "a", port: "p10" } } : {}) }
+        ] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 1000, height: 700 }));
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(1000);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(700);
+    const boxes = [
+      { x: 120, y: 135, width: 820, height: 225 },
+      { x: 20, y: 450, width: 940, height: 150 }
+    ];
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect(boxes[index]));
+    });
+    const positions = [[860, 280], [150, 200], [80, 500]];
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const path = parseRoute(canvas.querySelector(".connection-line")!.getAttribute("d")!);
+    if (reverse) path.reverse();
+    expect(path[0]).toEqual({ x: 890, y: 300 });
+    expect(path.at(-1)).toEqual({ x: 110, y: 520 });
+    const sourceSegments = routeSegments(path).filter(({ from, to }) =>
+      from.y === to.y && from.y > 135 && from.y < 360);
+    expect(sourceSegments.every(({ from, to }) => Math.min(from.x, to.x) >= 856)).toBe(true);
+    expect(path.some((point) => point.y >= 360 && point.y <= 450)).toBe(true);
+    expect(routeCost(path, [])).toBeLessThan(1050);
+  });
+
   it("separates overlapping port exit lanes in side-by-side layouts", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
