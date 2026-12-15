@@ -1,3 +1,8 @@
+## 0.3.19
+
+- Improved connection routing to balance distance, turns and crossings, reducing detours in some layouts.
+- Preferred port exits can still take a longer route to avoid crossings.
+
 ## 0.3.18
 
 - Kept adjacent connections and external BONDs on similar, separated paths where space allows.

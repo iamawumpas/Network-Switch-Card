@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.18
+Version: 0.3.19
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.18 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.19 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -44,7 +44,7 @@ Managed switches share a content-sized chassis height, expanding together if the
 
 Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to override its automatic size with the card's 19-inch rack width. It is off by default and shrinks to fit narrower sections.
 
-To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers and arranges the devices automatically. Routes favour fewer turns, then shorter distance, with at least 5px of visible clearance from chassis edges and other routes outside the port and shared BOND connections. Adjacent links to the same switch favour similar exits when they can do so without extra turns or crossings; ports at the right edge prefer to exit to the right when a clear route is available. Routes may cross when a clear route cannot be found. Connections are routed individually, so the result is not necessarily the shortest overall arrangement. Connections use distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
+To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers and arranges the devices automatically. Routing balances turns, crossings and distance, with at least 5px of visible clearance from chassis edges and other routes outside crossings, port exits and shared BOND connections. Adjacent links to the same switch favour similar exits when they can do so without extra turns or crossings; ports at the right edge prefer to exit to the right when a clear route is available. These exit preferences may favour a clear detour over a crossing. Connections are routed individually, so the result is not necessarily the shortest overall arrangement. Connections use distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
 
 In YAML, an uplink uses the target device and port IDs:
 
