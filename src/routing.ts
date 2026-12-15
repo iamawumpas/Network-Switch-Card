@@ -31,6 +31,11 @@ export const BUNDLE_DISCOUNT = 0.25;
 
 const EPSILON = 0.0001;
 type Direction = 0 | 1 | 2 | 3 | 4;
+interface Cost {
+  weighted: number;
+  length: number;
+  turns: number;
+}
 
 function distance(a: RoutePoint, b: RoutePoint): number {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -112,7 +117,8 @@ export function parseRoute(path: string): RoutePoint[] {
 
 export function shortestRoute(
   starts: RouteAnchor[], ends: RouteAnchor[], bounds: RouteRect, obstacles: RouteRect[], routes: RouteSegment[],
-  allowCrossings = true, group?: string
+  allowCrossings: boolean | ((segment: RouteSegment) => boolean) = true,
+  group?: string, objective: "weighted" | "distance" = "weighted"
 ): RoutePoint[] | undefined {
   if (!starts.length || !ends.length) return undefined;
   const occupied = routes.map((segment) => ({ segment, rect: routeBounds(segment) }));
@@ -154,7 +160,8 @@ export function shortestRoute(
     for (const { segment, rect } of occupied) {
       const sameGroup = group !== undefined && segment.group !== undefined && segment.group === group;
       if (intersects(a, b, rect)) {
-        if (!allowCrossings || !crossing(a, b, segment, rect)) return undefined;
+        if (!(typeof allowCrossings === "function" ? allowCrossings(segment) : allowCrossings) ||
+            !crossing(a, b, segment, rect)) return undefined;
         cost += sameGroup ? SAME_GROUP_CROSSING_PENALTY : CROSSING_PENALTY;
       }
       if (!sameGroup || horizontal !== (segment.from.y === segment.to.y)) continue;
@@ -174,29 +181,37 @@ export function shortestRoute(
     }
     return cost;
   };
-  const stubCost = (stub: RoutePoint[]): number | undefined => {
+  const compareCost = (a: Cost, b: Cost): number => objective === "distance"
+    ? a.length - b.length || a.turns - b.turns || a.weighted - b.weighted
+    : a.weighted - b.weighted;
+  const addCost = (cost: Cost, edge: number, length: number, turns: number): Cost => ({
+    weighted: cost.weighted + edge + TURN_PENALTY * turns,
+    length: cost.length + length,
+    turns: cost.turns + turns
+  });
+  const stubCost = (stub: RoutePoint[]): Cost | undefined => {
     const segments = routeSegments(stub);
-    let cost = 0;
+    let cost: Cost = { weighted: 0, length: 0, turns: 0 };
     let previous: Direction = 0;
     for (const { from, to } of segments) {
       const dir = direction(from, to);
       if (opposite(previous, dir)) return undefined;
       const edge = edgeCost(from, to);
       if (edge === undefined) return undefined;
-      cost += edge + TURN_PENALTY * turn(previous, dir);
+      cost = addCost(cost, edge, distance(from, to), turn(previous, dir));
       previous = dir;
     }
     return cost;
   };
   const search = (): RoutePoint[] | undefined => {
-    const costs = new Map<number, number>();
+    const costs = new Map<number, Cost>();
     const previous = new Map<number, number>();
     const origins = new Map<number, RouteAnchor>();
-    const heap: { id: number; cost: number; order: number }[] = [];
+    const heap: { id: number; cost: Cost; order: number }[] = [];
     let nextOrder = 0;
     const compare = (a: typeof heap[number], b: typeof heap[number]): number =>
-      a.cost - b.cost || a.order - b.order;
-    const push = (id: number, cost: number): void => {
+      compareCost(a.cost, b.cost) || a.order - b.order;
+    const push = (id: number, cost: Cost): void => {
       const item = { id, cost, order: nextOrder++ };
       heap.push(item);
       let index = heap.length - 1;
@@ -237,17 +252,17 @@ export function shortestRoute(
       const last = routeSegments(start.stub).at(-1);
       const dir = last ? direction(last.from, last.to) : 0;
       const id = key(xi, yi, dir);
-      if (!costs.has(id) || cost < costs.get(id)!) {
+      if (!costs.has(id) || compareCost(cost, costs.get(id)!) < 0) {
         costs.set(id, cost);
         origins.set(id, start);
         push(id, cost);
       }
     }
-    let best: { id: number; cost: number; end: RouteAnchor } | undefined;
+    let best: { id: number; cost: Cost; end: RouteAnchor } | undefined;
     while (heap.length) {
       const current = pop();
       if (current.cost !== costs.get(current.id)!) continue;
-      if (best && current.cost > best.cost) break;
+      if (best && compareCost(current.cost, best.cost) > 0) break;
       const dir = current.id % 5 as Direction;
       const node = Math.floor(current.id / 5);
       const xi = node % width;
@@ -259,8 +274,12 @@ export function shortestRoute(
         const last = routeSegments(end.stub).at(-1);
         const endDirection = last ? direction(last.to, last.from) : 0;
         if (opposite(dir, endDirection)) continue;
-        const cost = current.cost + endCost + TURN_PENALTY * turn(dir, endDirection);
-        if (!best || cost < best.cost) best = { id: current.id, cost, end };
+        const cost = {
+          weighted: current.cost.weighted + endCost.weighted + TURN_PENALTY * turn(dir, endDirection),
+          length: current.cost.length + endCost.length,
+          turns: current.cost.turns + endCost.turns + turn(dir, endDirection)
+        };
+        if (!best || compareCost(cost, best.cost) < 0) best = { id: current.id, cost, end };
       }
       for (const [dx, dy, nextDirection] of [[-1, 0, 2], [1, 0, 1], [0, -1, 4], [0, 1, 3]] as const) {
         if (opposite(dir, nextDirection)) continue;
@@ -278,8 +297,8 @@ export function shortestRoute(
           const edge = edgeCost(point, next);
           if (edge === undefined) break;
           const id = key(nx, ny, nextDirection);
-          const cost = current.cost + edge + TURN_PENALTY * turn(dir, nextDirection);
-          if (!costs.has(id) || cost < costs.get(id)!) {
+          const cost = addCost(current.cost, edge, distance(point, next), turn(dir, nextDirection));
+          if (!costs.has(id) || compareCost(cost, costs.get(id)!) < 0) {
             costs.set(id, cost);
             previous.set(id, current.id);
             origins.set(id, origins.get(current.id)!);

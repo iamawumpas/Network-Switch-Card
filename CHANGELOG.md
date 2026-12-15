@@ -1,3 +1,8 @@
+## 0.3.20
+
+- Prioritized switch-to-switch connections while keeping uplink exits on the right where practical.
+- Kept external BOND routes on similar, separated paths and reduced avoidable crossings with switch connections.
+
 ## 0.3.19
 
 - Improved connection routing to balance distance, turns and crossings, reducing detours in some layouts.

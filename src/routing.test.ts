@@ -241,6 +241,16 @@ describe("connection routing", () => {
     expect(path).toEqual([{ x: 50, y: 10 }, { x: 50, y: 90 }]);
   });
 
+  it("can permit crossings of some routes while avoiding others", () => {
+    const required = { from: { x: 30, y: 0 }, to: { x: 30, y: 100 } };
+    const avoid = { from: { x: 60, y: 20 }, to: { x: 60, y: 80 } };
+    const path = shortestRoute([anchor(10, 50)], [anchor(90, 50)], bounds, [], [required, avoid],
+      (segment) => segment === required, undefined, "distance");
+    expect(path).toBeDefined();
+    expect(routeSegments(path!).some((segment) => crosses(segment, required))).toBe(true);
+    expect(routeSegments(path!).some((segment) => crosses(segment, avoid))).toBe(false);
+  });
+
   it("uses a parallel same-group lane when its discount outweighs a small detour", () => {
     const routes: RouteSegment[] = [
       { from: { x: 20, y: 30 }, to: { x: 80, y: 30 }, group: "a" },
@@ -303,5 +313,33 @@ describe("connection routing", () => {
     expect(path).toEqual([{ x: 0, y: 5 }, { x: 0, y: 2.5 }, { x: 10, y: 2.5 }, { x: 10, y: 5 }]);
     const shorter = [{ x: 0, y: 5 }, { x: 0, y: 6.5 }, { x: 7.5, y: 6.5 }, { x: 7.5, y: 5 }, { x: 10, y: 5 }];
     expect(routeLength(path!)).toBeGreaterThan(routeLength(shorter));
+  });
+
+  it("can prioritize distance over turns for switch links", () => {
+    const obstacles = [
+      { left: 2.5, top: 2.5, right: 4.5, bottom: 6.5 },
+      { left: 6.5, top: -0.5, right: 8.5, bottom: 1.5 },
+      { left: 0.5, top: 3.5, right: 2.5, bottom: 6.5 },
+      { left: 7.5, top: 5.5, right: 10.5, bottom: 8.5 }
+    ];
+    const path = shortestRoute([anchor(0, 5)], [anchor(10, 5)],
+      { left: 0, top: 0, right: 10, bottom: 10 }, obstacles, [], true, undefined, "distance");
+    expect(path).toBeDefined();
+    expect(routeLength(path!)).toBe(13);
+    expect(path!.length - 2).toBe(3);
+  });
+
+  it("uses a shorter crossing instead of a longer clear detour in distance mode", () => {
+    const existing = routeSegments([{ x: 50, y: 40 }, { x: 50, y: 60 }]);
+    const start = [anchor(10, 50)];
+    const end = [anchor(90, 55)];
+    const path = shortestRoute(start, end, bounds, [], existing, true, undefined, "distance");
+    const clear = shortestRoute(start, end, bounds, [], existing, false, undefined, "distance");
+    expect(path).toBeDefined();
+    expect(clear).toBeDefined();
+    expect(routeLength(path!)).toBe(85);
+    expect(routeLength(clear!)).toBe(115);
+    expect(routeSegments(path!).some((segment) => crosses(segment, existing[0]))).toBe(true);
+    expect(shortestRoute(start, end, bounds, [], existing, true, undefined, "distance")).toEqual(path);
   });
 });

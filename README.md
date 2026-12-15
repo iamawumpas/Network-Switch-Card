@@ -2,7 +2,7 @@
 
 A Home Assistant Lovelace custom card for displaying network switches and other network devices using existing Home Assistant entities.
 
-Version: 0.3.19
+Version: 0.3.20
 
 ## Current status
 
@@ -20,7 +20,7 @@ The generic switch is not a model-specific drawing. Other device shapes are plac
 
 ## Installation
 
-Download `network-switch-card.js` from the 0.3.19 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
+Download `network-switch-card.js` from the 0.3.20 GitHub release and copy it to `config/www/network-switch-card.js` on your Home Assistant server. In Home Assistant, add `/local/network-switch-card.js` as a dashboard resource with type **JavaScript module**, then refresh the browser. Add the card using the example below or the card picker.
 
 The repository includes HACS metadata and a release bundle, but HACS installation has not yet been verified.
 
@@ -44,7 +44,7 @@ Managed switches share a content-sized chassis height, expanding together if the
 
 Enable **Full width chassis (19-inch)** in a managed switch's settings, or set `full_width_chassis: true` on the device, to override its automatic size with the card's 19-inch rack width. It is off by default and shrinks to fit narrower sections.
 
-To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers and arranges the devices automatically. Routing balances turns, crossings and distance, with at least 5px of visible clearance from chassis edges and other routes outside crossings, port exits and shared BOND connections. Adjacent links to the same switch favour similar exits when they can do so without extra turns or crossings; ports at the right edge prefer to exit to the right when a clear route is available. These exit preferences may favour a clear detour over a crossing. Connections are routed individually, so the result is not necessarily the shortest overall arrangement. Connections use distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
+To connect switches, enable **Uplink port** on a port, then select another managed switch and one of its configured ports. Add target ports in the editor first; empty automatically displayed sockets cannot be selected. A completed uplink draws a right-angled line between the port centers and arranges the devices automatically. Switch-to-switch connections are routed before external BOND lines. Ports at the right edge favour exiting right, as do uplink-speed and SFP ports elsewhere; adjacent links favour similar exits. The shortest route within these preferences is chosen, falling back when necessary, so a preferred route can be longer than the unconstrained shortest route. Routes maintain at least 5px of visible clearance from chassis edges and other routes outside crossings, port exits and shared BOND connections. Connections are routed individually, so the result is not necessarily the shortest overall arrangement. Connections use distinct colours where possible; connected BOND groups share a colour. The moving highlights are decorative, not actual traffic data, and respect reduced-motion settings. Configuring the connection on one end is sufficient; reciprocal entries draw one line. Uncheck **Uplink port** to remove that connection. Uplink connections are independent of the port speed group and do not discover links automatically.
 
 In YAML, an uplink uses the target device and port IDs:
 
@@ -60,7 +60,7 @@ Add both switches and their ports under `devices`. The optional existing `connec
 
 To display a link aggregation, give at least two ports on the same switch the same **BOND group** name, or set `bond_group: bond1` on each port in YAML. Names are local to a switch and are case-sensitive. BOND ports are outlined in their connection colour; separate rows or non-adjacent members have separate outlines. A single member remains unjoined until another is added. Configure uplinks using the normal port settings. Multiple uplinks between the same two BOND groups are drawn as one connection branching from each group's midpoint, while links to different targets remain separate. This is a visual grouping only and does not configure or detect an actual network bond. A VLAN trunk is not necessarily a bond.
 
-When a BOND has no completed connection to another switch, its line automatically branches to the card's right edge. Adjacent external BONDs favour separated lanes on the same side of the chassis where possible without extra turns or crossings. The card cannot distinguish an external device from an unconnected BOND. Once an uplink or YAML connection to another switch is configured, the line connects to that switch instead.
+When a BOND has no completed connection to another switch, its line automatically branches to the card's right edge after switch connections are placed. External BONDs on the same switch favour separated, non-crossing lanes on the same side of the chassis, even if this adds distance; they fall back to another route when necessary. They also favour avoiding crossings with switch connections without taking excessive detours. The card cannot distinguish an external device from an unconnected BOND. Once an uplink or YAML connection to another switch is configured, the line connects to that switch instead.
 
 After the ports list, **Port layout** can replace the automatic arrangement with blocks of Ethernet or SFP sockets. Set each block's rows (1 or 2), ports per row (1-48), numbering across rows or down columns, and left and right gaps. Gaps default to zero and add to normal port spacing; adjacent blocks' right and left gaps add together. Add, remove, or reorder blocks and check the preview. Slots use configured ports in list order, block by block; extra slots are shown as unconfigured, and ports that do not fit remain visible separately with a warning. Socket type affects appearance only: map entities and choose speed groups in the port settings as before. Single-row blocks are centered alongside two-row blocks. Custom layouts keep their physical arrangement and scale down to fit narrow sections, making ports and names smaller. Select **Use automatic layout** to restore the previous responsive layout without changing ports.
 
