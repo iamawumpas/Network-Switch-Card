@@ -45,6 +45,7 @@ describe("connection routing", () => {
 
   it("crosses another route when there is no non-crossing route", () => {
     const existing = routeSegments([{ x: 0, y: 50 }, { x: 100, y: 50 }]);
+    expect(shortestRoute([anchor(50, 10)], [anchor(50, 90)], bounds, [], existing, false)).toBeUndefined();
     const path = shortestRoute([anchor(50, 10)], [anchor(50, 90)], bounds, [], existing);
     expect(path).toEqual([{ x: 50, y: 10 }, { x: 50, y: 90 }]);
   });

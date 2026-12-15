@@ -115,7 +115,8 @@ export function parseRoute(path: string): RoutePoint[] {
 }
 
 export function shortestRoute(
-  starts: RouteAnchor[], ends: RouteAnchor[], bounds: RouteRect, obstacles: RouteRect[], routes: RouteSegment[]
+  starts: RouteAnchor[], ends: RouteAnchor[], bounds: RouteRect, obstacles: RouteRect[], routes: RouteSegment[],
+  allowCrossings = true
 ): RoutePoint[] | undefined {
   if (!starts.length || !ends.length) return undefined;
   const occupied = routes.map((segment) => ({ segment, rect: routeBounds(segment) }));
@@ -283,5 +284,5 @@ export function shortestRoute(
       .filter((point, index, list) => index === 0 || index === list.length - 1 ||
         !(direction(list[index - 1], point) === direction(point, list[index + 1])));
   };
-  return search(false) ?? search(true);
+  return search(false) ?? (allowCrossings ? search(true) : undefined);
 }

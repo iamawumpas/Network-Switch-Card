@@ -1,3 +1,8 @@
+## 0.3.18
+
+- Kept adjacent connections and external BONDs on similar, separated paths where space allows.
+- Preferred right-side exits for uplinks at the edge of a switch, with clear alternatives when blocked.
+
 ## 0.3.17
 
 - Improved connection routing to favour fewer turns and maintain visible spacing from switch chassis and other routes.

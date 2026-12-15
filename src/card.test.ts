@@ -305,6 +305,142 @@ describe("Home Assistant custom card integration", () => {
     expect(Math.abs(lanes[0].from.y - lanes[1].from.y)).toBeGreaterThanOrEqual(10);
   });
 
+  it("keeps adjacent external BOND routes together on separate lanes", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [{ id: "a", name: "A", type: "managed_switch", ports: [
+        { id: "p1", bond_group: "one" }, { id: "p2", bond_group: "one" },
+        { id: "p3", bond_group: "two" }, { id: "p4", bond_group: "two" }
+      ] }]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 800, height: 350 }));
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(350);
+    vi.spyOn(canvas.querySelector<HTMLElement>(".switch-chassis")!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 20, y: 100, width: 600, height: 150 }));
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const rect = DOMRect.fromRect({ x: 150 + index * 70, y: 160, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const paths = [...canvas.querySelectorAll(".external-bond-line")].map((line) => parseRoute(line.getAttribute("d")!));
+    expect(paths).toHaveLength(2);
+    const lanes = paths.map((path) => routeSegments(path).find(({ from, to }) => from.y === to.y && to.x === 800)!);
+    expect(lanes.every(Boolean)).toBe(true);
+    expect((lanes[0].from.y < 100) === (lanes[1].from.y < 100), JSON.stringify(paths)).toBe(true);
+    expect(Math.abs(lanes[0].from.y - lanes[1].from.y)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("uses similar exits for adjacent links to the same switch when clearance permits", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p1", uplink: { device: "b", port: "q1" } },
+          { id: "p2", uplink: { device: "b", port: "q2" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q1" }, { id: "q2" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 800, height: 350 }));
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(350);
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: 20 + index * 380, y: 100, width: 300, height: 150 })
+      );
+    });
+    const positions = [[100, 160], [170, 160], [500, 110], [500, 200]];
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const [x, y] = positions[index];
+      const rect = DOMRect.fromRect({ x, y, width: 60, height: 40 });
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const paths = [...canvas.querySelectorAll(".connection-line")].map((line) => parseRoute(line.getAttribute("d")!));
+    expect(paths).toHaveLength(2);
+    const sides = paths.map((path) => path.find((point) => point.y < 100 || point.y > 250)?.y);
+    expect(sides.every((side) => side !== undefined), JSON.stringify(paths)).toBe(true);
+    expect((sides[0]! < 100) === (sides[1]! < 100), JSON.stringify(paths)).toBe(true);
+    const lanes = paths.map((path) => routeSegments(path).find(({ from, to }) =>
+      from.y === to.y && (from.y < 100 || from.y > 250))!);
+    expect(lanes.every(Boolean)).toBe(true);
+    expect(Math.abs(lanes[0].from.y - lanes[1].from.y)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("prefers the right side for edge uplinks and falls back when it is unavailable", async () => {
+    let notify: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe = vi.fn();
+      disconnect = vi.fn();
+      unobserve = vi.fn();
+    });
+    const card = document.createElement("network-switch-card") as NetworkSwitchCard;
+    card.setConfig({
+      type: "custom:network-switch-card",
+      devices: [
+        { id: "a", name: "A", type: "managed_switch", ports: [
+          { id: "p", speed_group: "uplink", uplink: { device: "b", port: "q" } }
+        ] },
+        { id: "b", name: "B", type: "managed_switch", ports: [{ id: "q", speed_group: "uplink" }] }
+      ]
+    });
+    document.body.append(card);
+    await card.updateComplete;
+    const canvas = card.shadowRoot!.querySelector<HTMLElement>(".canvas")!;
+    const canvasRect = vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 500, height: 350 }));
+    const canvasWidth = vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(500);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(350);
+    canvas.querySelectorAll<HTMLElement>(".switch-chassis").forEach((chassis, index) => {
+      vi.spyOn(chassis, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 20, y: 40 + index * 160, width: 300, height: 100 }));
+    });
+    canvas.querySelectorAll<HTMLElement>(".port-button[data-port-id]").forEach((button, index) => {
+      const rect = DOMRect.fromRect({ x: 260, y: 80 + index * 160, width: 60, height: 40 });
+      vi.spyOn(button.closest<HTMLElement>(".port-cell")!, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(button.querySelector<SVGElement>(".port-socket")!, "getBoundingClientRect").mockReturnValue(rect);
+    });
+    await notifyResize(notify!);
+    await card.updateComplete;
+    const path = parseRoute(canvas.querySelector(".connection-line")!.getAttribute("d")!);
+    expect(path[1].x).toBeGreaterThanOrEqual(327.5);
+    expect(path.at(-2)!.x).toBeGreaterThanOrEqual(327.5);
+
+    canvasRect.mockReturnValue(DOMRect.fromRect({ width: 325, height: 350 }));
+    canvasWidth.mockReturnValue(325);
+    await notifyResize(notify!);
+    await card.updateComplete;
+    expect(canvas.querySelector(".connection-line")).not.toBeNull();
+    expect(parseRoute(canvas.querySelector(".connection-line")!.getAttribute("d")!)[1].x).toBeLessThan(290);
+  });
+
   it("keeps a port exit at least 5 visible pixels from a chassis edge", async () => {
     let notify: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {

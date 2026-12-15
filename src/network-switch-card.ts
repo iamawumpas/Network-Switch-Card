@@ -638,12 +638,30 @@ export class NetworkSwitchCard extends LitElement {
           this.routeWarnings.add(name);
         }
       };
+      const adjacent = (first: DOMRect, second: DOMRect): boolean => {
+        const horizontalGap = Math.max(first.left - second.right, second.left - first.right);
+        const verticalGap = Math.max(first.top - second.bottom, second.top - first.bottom);
+        return (horizontalGap >= 0 && horizontalGap <= CONNECTION_LANE_GAP && verticalGap < 0) ||
+          (verticalGap >= 0 && verticalGap <= CONNECTION_LANE_GAP && horizontalGap < 0);
+      };
+      const bondCells = (bond: BondGroup): DOMRect[] => bond.ports.flatMap((port) => {
+        const cell = findPort(bond.device, port)?.closest<HTMLElement>(".port-cell");
+        return cell ? [cell.getBoundingClientRect()] : [];
+      });
+      const adjacentBonds = (a: BondGroup, b: BondGroup): boolean =>
+        bondCells(a).some((first) => bondCells(b).some((second) => adjacent(first, second)));
+      const portCellRect = (device: string, port: string): DOMRect | undefined =>
+        findPort(device, port)?.closest<HTMLElement>(".port-cell")?.getBoundingClientRect();
+      const exitSide = (point: RoutePoint, box: DOMRect): "left" | "right" | "top" | "bottom" | undefined =>
+        point.x < x(box.left) ? "left" : point.x > x(box.right) ? "right" :
+          point.y < y(box.top) ? "top" : point.y > y(box.bottom) ? "bottom" : undefined;
       const optimizedExternal: ExternalBondLine[] = [];
       let externalIndex = 0;
       for (const [deviceIndex, groups] of externalByDevice) {
         const device = devices[deviceIndex];
         const box = deviceBoxes[deviceIndex];
-        for (const bond of groups) {
+        let previousSide: "top" | "bottom" | undefined;
+        for (const [groupIndex, bond] of groups.entries()) {
           const original = externalLines[externalIndex++];
           const group = geometry.get(bond)!;
           const button = findPort(bond.device, bond.ports[0]);
@@ -661,22 +679,79 @@ export class NetworkSwitchCard extends LitElement {
           ]);
           const ends = [...endYs].filter((value) => value >= routeBounds.top && value <= routeBounds.bottom)
             .map((value) => ({ point: { x: endX, y: value }, stub: [{ x: endX, y: value }] }));
-          const points = shortestRoute(start, ends, routeBounds, routeObstacles, otherRoutes);
+          const followsPrevious = groupIndex > 0 && adjacentBonds(groups[groupIndex - 1], bond);
+          let following = 0;
+          while (groupIndex + following + 1 < groups.length &&
+            adjacentBonds(groups[groupIndex + following], groups[groupIndex + following + 1])) following++;
+          const margin = CHASSIS_CLEARANCE + following * ROUTE_CLEARANCE;
+          const preferredStarts = start.filter(({ point }) =>
+            (!followsPrevious || !previousSide || (previousSide === "top" ? point.y < y(box.top) : point.y > y(box.bottom))) &&
+            (point.y <= y(box.top) - margin || point.y >= y(box.bottom) + margin));
+          const preferred = (followsPrevious || following) && preferredStarts.length
+            ? shortestRoute(preferredStarts, ends, routeBounds, routeObstacles, otherRoutes, false) : undefined;
+          const clear = preferred ? shortestRoute(start, ends, routeBounds, routeObstacles, otherRoutes, false) : undefined;
+          const points = preferred && (!clear || preferred.length <= clear.length)
+            ? preferred : clear ?? shortestRoute(start, ends, routeBounds, routeObstacles, otherRoutes);
           const name = `${bond.device}:${bond.name} external BOND`;
           report(name, !!points);
-          if (!points) continue;
+          if (!points) {
+            previousSide = undefined;
+            continue;
+          }
+          const side = points.map((point) => exitSide(point, box)).find(Boolean);
+          previousSide = side === "top" || side === "bottom" ? side : undefined;
           optimizedExternal.push({ ...original, path: pathFor(points) });
           reserved.push({ segments: routeSegments(points), bonds: [bond] });
         }
       }
       if (JSON.stringify(optimizedExternal) !== JSON.stringify(this.externalBondLines)) this.externalBondLines = optimizedExternal;
+      const routedConnections: { connection: typeof connections[number]; points: RoutePoint[] }[] = [];
       for (const { index, connection } of orderedConnections) {
         const line = lines.get(index);
         const endpoints = anchors.get(index);
         if (!line || !endpoints) continue;
         const owners = [bondForPort(bonds, connection.from), bondForPort(bonds, connection.to)]
           .filter((bond): bond is BondGroup => bond !== undefined);
-        const points = shortestRoute(endpoints.starts, endpoints.ends, routeBounds, routeObstacles, routesFor(owners));
+        const existing = routesFor(owners);
+        const sourceBox = deviceBoxes[devices.findIndex((device) => device.dataset.deviceId === connection.from.device)];
+        const targetBox = deviceBoxes[devices.findIndex((device) => device.dataset.deviceId === connection.to.device)];
+        const sourceCell = portCellRect(connection.from.device, connection.from.port);
+        const targetCell = portCellRect(connection.to.device, connection.to.port);
+        const neighbor = [...routedConnections].reverse().flatMap((entry) => {
+          const reverse = entry.connection.from.device === connection.to.device && entry.connection.to.device === connection.from.device;
+          if (!reverse && (entry.connection.from.device !== connection.from.device || entry.connection.to.device !== connection.to.device)) return [];
+          const from = reverse ? entry.connection.to : entry.connection.from;
+          const to = reverse ? entry.connection.from : entry.connection.to;
+          const fromCell = portCellRect(from.device, from.port);
+          const toCell = portCellRect(to.device, to.port);
+          const sourceAdjacent = !!sourceCell && !!fromCell && adjacent(sourceCell, fromCell);
+          const targetAdjacent = !!targetCell && !!toCell && adjacent(targetCell, toCell);
+          if (!sourceAdjacent && !targetAdjacent) return [];
+          const points = reverse ? [...entry.points].reverse() : entry.points;
+          return [{
+            start: sourceAdjacent ? points.map((point) => exitSide(point, sourceBox)).find(Boolean) : undefined,
+            end: targetAdjacent ? [...points].reverse().map((point) => exitSide(point, targetBox)).find(Boolean) : undefined
+          }];
+        })[0];
+        const rightStarts = endpoints.starts.filter(({ stub }) => stub.length === 2 && stub[1].x > stub[0].x);
+        const rightEnds = endpoints.ends.filter(({ stub }) => stub.length === 2 && stub[1].x > stub[0].x);
+        const similarStarts = neighbor?.start ? endpoints.starts.filter(({ point }) => exitSide(point, sourceBox) === neighbor.start) : [];
+        const similarEnds = neighbor?.end ? endpoints.ends.filter(({ point }) => exitSide(point, targetBox) === neighbor.end) : [];
+        const preferredStarts = rightStarts.length ? rightStarts : similarStarts;
+        const preferredEnds = rightEnds.length ? rightEnds : similarEnds;
+        const attempts: [RouteAnchor[], RouteAnchor[]][] = [];
+        if (preferredStarts.length && preferredEnds.length) attempts.push([preferredStarts, preferredEnds]);
+        if (preferredStarts.length) attempts.push([preferredStarts, endpoints.ends]);
+        if (preferredEnds.length) attempts.push([endpoints.starts, preferredEnds]);
+        let preferred: RoutePoint[] | undefined;
+        for (const [starts, ends] of attempts) {
+          preferred = shortestRoute(starts, ends, routeBounds, routeObstacles, existing, false);
+          if (preferred) break;
+        }
+        const clear = preferred && !rightStarts.length && !rightEnds.length
+          ? shortestRoute(endpoints.starts, endpoints.ends, routeBounds, routeObstacles, existing, false) : undefined;
+        const points = preferred && (!clear || preferred.length <= clear.length)
+          ? preferred : clear ?? shortestRoute(endpoints.starts, endpoints.ends, routeBounds, routeObstacles, existing);
         const name = `${connection.from.device}:${connection.from.port}-${connection.to.device}:${connection.to.port}`;
         report(name, !!points);
         if (!points) {
@@ -685,6 +760,7 @@ export class NetworkSwitchCard extends LitElement {
         }
         line.path = pathFor(points);
         reserved.push({ segments: routeSegments(points), bonds: owners });
+        routedConnections.push({ connection, points });
       }
     }
     const orderedLines = connections.flatMap((_, index) => {
