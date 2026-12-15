@@ -1,3 +1,8 @@
+## 0.3.17
+
+- Improved connection routing to favour fewer turns and maintain visible spacing from switch chassis and other routes.
+- Allowed routes to cross when a clear path is unavailable, while preserving BOND connections.
+
 ## 0.3.16
 
 - Fixed connection routes crossing switch chassis instead of exiting near the connected port.
